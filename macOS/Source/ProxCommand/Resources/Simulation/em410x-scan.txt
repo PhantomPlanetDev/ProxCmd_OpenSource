@@ -1,0 +1,8 @@
+[usb|script] pm5 --> lf search
+[+] EM 410x ID 0102030405
+[+] EM410x ( RF/64 )
+[=] -------- Possible de-scramble patterns ---------
+[+] Unique TAG ID      : 8040C020A0
+[+] Valid EM410x ID found!
+[=] Searching for auth LF and special cases...
+[=] Couldn't identify a chipset

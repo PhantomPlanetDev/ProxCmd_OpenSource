@@ -1,0 +1,3 @@
+[usb|script] pm5 --> lf em 410x reader
+[+] EM 410x ID 0102030405
+[+] EM410x ( RF/64 )

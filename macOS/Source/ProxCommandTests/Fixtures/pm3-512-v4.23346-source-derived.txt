@@ -1,0 +1,18 @@
+[ Proxmark3 ]
+
+[ Client ]
+ Iceman/master/v4.23346 2026-09-24 00:00:00 dc0110c29
+
+[ Model ]
+ Firmware.................. PM3 GENERIC
+ External flash............ absent
+
+[ ARM ]
+ OS......... Iceman/master/v4.23346 2026-09-24 00:00:00 dc0110c29
+
+[ FPGA ]
+ fpga_pm3_hf.ncd image 3s100evq100 2026-09-24
+
+[ Hardware ]
+ --= uC: AT91SAM7S512 Rev A
+ --= Nonvolatile Program Memory Size: 512 KB

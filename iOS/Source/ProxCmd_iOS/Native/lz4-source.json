@@ -1,0 +1,38 @@
+{
+  "lz4.c": {
+    "sha256": "8e78c815470d9f6fb79a5793ef7ede84134a63155989c337f4c6b9d258abb527",
+    "url": "https://raw.githubusercontent.com/lz4/lz4/v1.9.3/lib/lz4.c"
+  },
+  "lz4.h": {
+    "sha256": "c9b52a14c2c93fe5c435a09054cc8f1bf5d94a3ce1a38dc51296a92ce409f8e4",
+    "url": "https://raw.githubusercontent.com/lz4/lz4/v1.9.3/lib/lz4.h"
+  },
+  "lz4frame.c": {
+    "sha256": "81a95d4b234dfc6579d0978d6a18bd0c00d916753c3bd02410d6cf61951bcab4",
+    "url": "https://raw.githubusercontent.com/lz4/lz4/v1.9.3/lib/lz4frame.c"
+  },
+  "lz4frame.h": {
+    "sha256": "69edc35d9a4e62cfc5639150cfebff4e4749c4923bf7d89e77a8d5eda8daf661",
+    "url": "https://raw.githubusercontent.com/lz4/lz4/v1.9.3/lib/lz4frame.h"
+  },
+  "lz4frame_static.h": {
+    "sha256": "1662c6453229a8d65bfa349b9cd3c01d1fee440ada16a8e99a7083d6cb08a4c0",
+    "url": "https://raw.githubusercontent.com/lz4/lz4/v1.9.3/lib/lz4frame_static.h"
+  },
+  "lz4hc.c": {
+    "sha256": "8e1f7151c9d7148a9e27a15a7022f1acc286d631ffcdbc08a0d51d864a4ffdca",
+    "url": "https://raw.githubusercontent.com/lz4/lz4/v1.9.3/lib/lz4hc.c"
+  },
+  "lz4hc.h": {
+    "sha256": "295d766cd0769ffc74c63e83ca5b1dfc0da16916be79286f5eb5de5abd1611da",
+    "url": "https://raw.githubusercontent.com/lz4/lz4/v1.9.3/lib/lz4hc.h"
+  },
+  "xxhash.c": {
+    "sha256": "7ae8273e2eae674db237c4d0c300e4a69bff8832b0e5b4e08552255fde006fa2",
+    "url": "https://raw.githubusercontent.com/lz4/lz4/v1.9.3/lib/xxhash.c"
+  },
+  "xxhash.h": {
+    "sha256": "aefdd236f35130495c18764cabed3f7b216906855fc5e6a9025cd2040bc84444",
+    "url": "https://raw.githubusercontent.com/lz4/lz4/v1.9.3/lib/xxhash.h"
+  }
+}

@@ -1,0 +1,56 @@
+[=] Output will be flushed after every print.
+
+[=] No preferences file will be loaded
+[+] execute command from commandline: hf iclass info
+
+[+] Using UART port /dev/cu.usbmodem2101
+[+] Communicating with PM3 over USB-CDC
+[+] Max frame size: 4064 bytes
+[+] Emulator memory: 8192 bytes
+[=] No history will be recorded
+[usb|script] pm5 --> hf iclass info
+
+[=] --- Tag Information -------------------------------------
+[+]     CSN: 70 CF 52 1A FE FF 12 E0  uid
+[+]  Config: 12 FF FF FF 7F 1F FF 3C  card configuration
+[+] E-purse: FF FF FF FF CD FC FF FF  card challenge, CC
+[+]      Kd: -- -- -- -- -- -- -- --  debit key ( hidden )
+[+]      Kc: -- -- -- -- -- -- -- --  credit key ( hidden )
+[+]     AIA: FF FF FF FF FF FF FF FF  application issuer area
+[=] ------------------- Card configuration ------------------
+[=]     Raw: 12 FF FF FF 7F 1F FF 3C 
+[=]          12 (  18 ).............  app limit
+[=]             FFFF ( 65535 )......  OTP
+[=]                   FF............  block write lock
+[=]                      7F.........  chip
+[=]                         1F......  mem
+[=]                            FF...  EAS
+[=]                               3C  fuses
+[=]   Fuses:
+[+]     mode......... Application (locked)
+[+]     coding....... ISO 14443-2 B / 15693
+[+]     crypt........ Secured page, keys not locked
+[=]     RA........... Read access not enabled
+[=]     PROD0/1...... Default production fuses
+[=] ------------------------ Memory -------------------------
+[=]  2 KBits/2 App Areas ( 256 bytes )
+[=]     1 books / 1 pages
+[=]  First book / first page configuration
+[=]     Config | 0 - 5 ( 0x00 - 0x05 ) - 6 blocks 
+[=]     AA1    | 6 - 18 ( 0x06 - 0x12 ) - 13 blocks
+[=]     AA2    | 19 - 31 ( 0x13 - 0x1F ) - 18 blocks
+[=] ----------------------- KeyAccess -----------------------
+[=]  * Kd, Debit key, AA1    Kc, Credit key, AA2 *
+[=]     Read AA1..... debit
+[=]     Write AA1.... debit
+[=]     Read AA2..... credit
+[=]     Write AA2.... credit
+[=]     Debit........ debit or credit
+[=]     Credit....... credit
+[=] ----------------------- Fingerprint ---------------------
+[+]     CSN.......... HID range
+[+]     Credential... iCLASS legacy
+[+]     Card type.... PicoPass 2K
+[+]     Card chip.... New silicon (No 14b support)
+[+]     AA2 Key...... FDCB5A52EA8F3090
+

@@ -1,0 +1,12 @@
+.DS_Store
+.apple-export-state.json
+**/DerivedData/
+**/*.xcresult
+**/xcuserdata/
+**/.pytest_cache/
+**/__pycache__/
+**/default.profraw
+/macOS/Build/
+/macOS/QA/
+/iOS/Build/
+/iOS/QA/

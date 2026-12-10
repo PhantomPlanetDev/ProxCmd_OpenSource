@@ -1,0 +1,6 @@
+[usb|script] pm5 --> lf search
+[=] Note: False Positives ARE possible
+[=] Checking for known tags...
+[-] No known 125/134 kHz tags found!
+[=] Searching for auth LF and special cases...
+[=] Couldn't identify a chipset

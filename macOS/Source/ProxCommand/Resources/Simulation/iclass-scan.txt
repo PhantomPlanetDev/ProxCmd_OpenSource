@@ -1,0 +1,18 @@
+[=] Output will be flushed after every print.
+
+[=] No preferences file will be loaded
+[+] execute command from commandline: hf search
+
+[+] Using UART port /dev/cu.usbmodem2101
+[+] Communicating with PM3 over USB-CDC
+[+] Max frame size: 4064 bytes
+[+] Emulator memory: 8192 bytes
+[=] No history will be recorded
+[usb|script] pm5 --> hf search
+[\]                                           [|] Searching for ThinFilm tag...[/]                                           [-] Searching for Topaz tag...[\]                                           [|] Searching for LTO-CM tag...[/]                                           [-] Searching for ISO14443-A tag...[\]                                           [|] Searching for LEGIC tag...[/]                                           [-] Searching for TEXKOM tag...[\]                                           [|] Searching for Fuji/Xerox tag...[/]                                           [-] Searching for ISO14443-B tag...[\]                                           [|] Searching for ISO15693 tag...[/]                                           [-] Searching for iCLASS / PicoPass tag...
+[+] iCLASS / Picopass CSN: 70 CF 52 1A FE FF 12 E0 
+
+[+] Valid iCLASS tag / PicoPass tag found
+
+[\]                                           [|] Searching for FeliCa tag...[/]                                           [?] Hint: Try `hf iclass` commands
+

@@ -1,0 +1,8 @@
+BuildArtifacts/
+xcuserdata/
+*.xcuserstate
+
+Native/Probe/
+__pycache__/
+*.profraw
+DerivedData/

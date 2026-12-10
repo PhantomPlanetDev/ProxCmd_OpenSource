@@ -1,0 +1,8 @@
+[+]     AA1 Key...... AEA684A6DAB23278
+[=]
+[=] ------------------------ Block 7 decoder --------------------------
+[+] Bin... 01010010100000110000011111 ( 26 )
+
+[+] [H10301  ] HID H10301 26-bit                FC: 165  CN: 1551  parity ( ok )
+[+] [ind26   ] Indala 26-bit                    FC: 2640  CN: 1551  parity ( ok )
+[=] found 2 matching 26-bit formats

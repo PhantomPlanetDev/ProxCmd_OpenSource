@@ -1,0 +1,9 @@
+[=]  Chip type......... T55x7
+[=]  Modulation........ ASK
+[=]  Bit rate.......... 2 - RF/32
+[=]  Inverted.......... No
+[=]  Offset............ 33
+[=]  Seq. terminator... Yes
+[=]  Block0............ 000880E0 (auto detect)
+[=]  Downlink mode..... default/fixed bit length
+[=]  Password set...... No

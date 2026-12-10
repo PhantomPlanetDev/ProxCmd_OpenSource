@@ -1,0 +1,5 @@
+ProxCmd_ development build
+
+This build adds host-side foundations for customizable navigation, Settings, Terminal history and logs, capture inspection, research sessions, Library record exchange, and safe data inspection.
+
+Physical-card writing remains unavailable. Live validation of the newer read, emulation, security, and firmware workflows remains pending.

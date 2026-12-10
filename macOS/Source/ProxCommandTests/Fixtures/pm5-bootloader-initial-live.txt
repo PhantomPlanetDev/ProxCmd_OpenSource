@@ -1,0 +1,7 @@
+[+] Waiting for Proxmark3 to appear on /dev/cu.usbmodem2101
+[=] 59 found
+[+] Device is running the bootloader.
+[+] Dump requested from address 0, length 1.
+[+] Memory dumping to file...
+[+] Saved 1 bytes...
+[+] All done

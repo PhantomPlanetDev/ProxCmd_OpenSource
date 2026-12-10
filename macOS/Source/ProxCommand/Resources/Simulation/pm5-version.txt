@@ -1,0 +1,41 @@
+[=] Output will be flushed after every print.
+
+[=] No preferences file will be loaded
+[+] execute command from commandline: hw version
+
+[+] Using UART port /dev/cu.usbmodem2101
+[+] Communicating with PM3 over USB-CDC
+[+] Max frame size: 4064 bytes
+[+] Emulator memory: 8192 bytes
+[=] No history will be recorded
+[usb|script] pm5 --> hw version
+
+ [ Proxmark5 ]
+
+ [ Client ]
+  Iceman/master/release (git)-suspect  0cf15dcf2
+  Compiler.................. Clang/LLVM Apple LLVM 21.0.0 (clang-2100.1.1.101)
+  Platform.................. OSX / aarch64
+  Readline/Linenoise support.absent
+  QT GUI support............ absent
+  Native BT support......... absent
+  Python script support..... absent
+  Python SWIG support....... absent
+  Lua script support........ present ( 5.4.7 )
+  Lua SWIG support.......... present
+
+ [ Model ]
+  Firmware.................. PM5
+  External flash............ present
+
+ [ ARM ]
+  Bootrom.... Iceman/master/v4.21611-1714-gf76ae2b3f-suspect 2026-09-16 08:46:11 0cf15dcf2
+  OS......... Iceman/master/v4.21611-1714-gf76ae2b3f-suspect 2026-09-16 08:46:11 0cf15dcf2
+  Compiler... GCC 13.3.1 20240614
+
+
+ [ Hardware ]
+  --= uC: AT32F437
+  --= Nonvolatile Program Memory Size: 1024 KB, Used: 355043 bytes (34%)
+  --= Processor Unique ID: 0x180A590000C064540217B40D
+

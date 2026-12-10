@@ -1,0 +1,11 @@
+Iceman/RRG v4.23346 Frosty Lemon
+Official RRG revision: dc0110c29d320e04b37ea436ee2924901407ae72
+Client SHA-256: 84bfd6260a2e3829e0db8b6973eb254f07d994c07c447ca6fe89c1c4484a6a68
+Platform: PM5
+Platform extras: BWM
+Architecture: arm64
+Qt: disabled
+Python: disabled
+GD: disabled
+Readline: disabled
+LZ4: statically linked

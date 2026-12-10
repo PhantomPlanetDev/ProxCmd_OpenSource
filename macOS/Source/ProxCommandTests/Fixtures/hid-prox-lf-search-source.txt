@@ -1,0 +1,7 @@
+[usb|script] pm5 --> lf search
+[=] Checking for known tags...
+[=] raw: 000000000000000000000000
+[+] [H10301  ] HID H10301 26-bit                FC: 165  CN: 1551  parity ( ok )
+[+] [ind26   ] Indala 26-bit                    FC: 2640  CN: 1551
+[+] Valid HID Prox ID found!
+[+] Chipset... T55xx

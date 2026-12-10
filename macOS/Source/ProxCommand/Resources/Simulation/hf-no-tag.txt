@@ -1,0 +1,2 @@
+[usb|script] pm5 --> hf search
+[!] No known/supported 13.56 MHz tags found

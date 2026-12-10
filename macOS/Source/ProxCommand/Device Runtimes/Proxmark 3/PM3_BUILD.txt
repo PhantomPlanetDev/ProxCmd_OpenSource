@@ -1,0 +1,8 @@
+Iceman/RRG v4.23346 Frosty Lemon
+Official RRG revision: dc0110c29d320e04b37ea436ee2924901407ae72
+Client SHA-256: 84bfd6260a2e3829e0db8b6973eb254f07d994c07c447ca6fe89c1c4484a6a68
+Product route: Proxmark3 with positively verified 512 KB PM3-family hardware
+Client bytes: same approved RRG revision as the Proxmark5 client; the upstream client is platform-independent for matching firmware versions
+Runtime bundle: shared ProxmarkClient.bundle
+Connection route and firmware policy: independently owned by Proxmark3
+Firmware installation: unavailable

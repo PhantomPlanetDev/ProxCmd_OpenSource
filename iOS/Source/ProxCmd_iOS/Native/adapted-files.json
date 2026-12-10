@@ -1,0 +1,16 @@
+[
+  "client/deps/hardnested/hardnested_bf_core.c",
+  "client/deps/hardnested/hardnested_bf_core.h",
+  "client/deps/hardnested/hardnested_bitarray_core.c",
+  "client/deps/liblua/loslib.c",
+  "client/src/cmdparser.c",
+  "client/src/comms.c",
+  "client/src/pm3.c",
+  "client/src/ui.c",
+  "client/src/util.c",
+  "common/lz4/lz4.c",
+  "common/lz4/lz4.h",
+  "common/lz4/lz4hc.c",
+  "common/lz4/lz4hc.h",
+  "include/common.h"
+]

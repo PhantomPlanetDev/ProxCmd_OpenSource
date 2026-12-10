@@ -1,0 +1,89 @@
+[=] No preferences file will be loaded
+[+] execute command from commandline: hw status
+
+[+] Using UART port /dev/cu.usbmodem2101
+[+] Communicating with PM3 over USB-CDC
+[+] Max frame size: 4064 bytes
+[+] Emulator memory: 8192 bytes
+[=] No history will be recorded
+[usb|script] pm5 --> hw status
+[#] Memory
+[#]   BigBuf_size............. 433160
+[#]   Available memory........ 430852
+[#]   Emulator memory......... 8192 ( not allocated )
+[#] Tracing
+[#]   tracing ................ yes
+[#]   traceLen ............... 0
+[#] Current FPGA image
+[#]   mode.................... All-In-One
+[#] Flash memory
+[#]   Baudrate................ 24 MHz
+[#]   Init.................... ok
+[#]   Mfr ID / Dev ID......... EF / 14
+[#]   JEDEC Mfr ID / Dev ID... EF / 4015
+[#]   Memory size............. 2048 Kb ( 32 pages * 64k )
+[#]   Unique ID (be).......... 0xE6656038E3549923
+[#] LF Sampling config
+[#]   [q] divisor............. 95 ( 125.00 kHz )
+[#]   [b] bits per sample..... 8
+[#]   [d] decimation.......... 1
+[#]   [a] averaging........... yes
+[#]   [t] trigger threshold... 0
+[#]   [s] samples to skip..... 0 
+[#] 
+[#] LF T55XX config
+[#]            [r]               [a]   [b]   [c]   [d]   [e]   [f]   [g]
+[#]            mode            |start|write|write|write| read|write|write
+[#]                            | gap | gap |  0  |  1  | gap |  2  |  3
+[#] ---------------------------+-----+-----+-----+-----+-----+-----+------
+[#] fixed bit length (default) |  29 |  17 |  15 |  47 |  15 | n/a | n/a | 
+[#]     long leading reference |  29 |  17 |  15 |  47 |  15 | n/a | n/a | 
+[#]               leading zero |  29 |  17 |  15 |  40 |  15 | n/a | n/a | 
+[#]    1 of 4 coding reference |  29 |  17 |  15 |  31 |  15 |  47 |  63 | 
+[#] 
+[#] HF 14a config
+[#]   [a] Anticol override........... std    ( follow standard )
+[#]   [b] BCC override............... std    ( follow standard )
+[#]   [2] CL2 override............... std    ( follow standard )
+[#]   [3] CL3 override............... std    ( follow standard )
+[#]   [r] RATS override.............. std    ( follow standard )
+[#]   [m] Magsafe polling............ disabled
+[#]   [p] Polling loop annotation.... disabled
+[#] HF 14b config
+[#]   [p] Polling loop annotation.... disabled
+[#] Battery / BWM
+[#]   Charger MainCtl..... 0xc0  power path enabled
+[#]   Charger fault....... 0x00 (none)
+[#]   Charge status....... charge done, power good
+[#]   Input limit......... 500 mA, VIN_DPM 4520 mV
+[#]   Charge enable....... enabled
+[#]   Charge current...... 256 mA
+[#]   Charge voltage...... 4095 mV
+[#]   Battery SoC......... 82 %
+[#]   Battery voltage..... 4091 mV
+[#]   Battery current..... 0 mA (idle)
+[#]   Remaining capacity.. 389 mAh
+[#]   Temp (gauge)........ 41.5 C
+[#]   Full charge cap..... 477 mAh (design 500)
+[#]   Battery health...... 95
+[#] Transfer Speed
+[#]   Sending packets to client...
+[#]   Time elapsed................... 500ms
+[#]   Bytes transferred.............. 564896
+[#]   Frames sent.................... 139 ( 4076 bytes )
+[#]   Transfer Speed PM3 -> Client... 1129792 bytes/s
+[#]   Frame rate..................... 278 frames/s
+[#] Various
+[#]   Max stack usage..... 21016 / 65528 bytes
+[#]   Debug log level..... 1 ( error )
+[#]   ToSendMax........... -1
+[#]   ToSend BUFFERSIZE... 2308
+[#] Installed StandAlone Mode
+[#]   LF HID26 standalone - aka SamyRun (Samy Kamkar)
+[#] Flash memory dictionary loaded
+[#]   Mifare... 0 keys - dict_mf.bin
+[#]   T55xx.... 0 keys - dict_t55xx.bin
+[#]   iClass... 0 keys - dict_iclass.bin
+[#]   UL-C..... 0 keys - dict_mfulc.bin
+[#]   UL-AES... 0 keys - dict_mfulaes.bin
+[#] 

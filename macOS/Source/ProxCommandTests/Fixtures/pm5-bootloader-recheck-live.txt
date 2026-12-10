@@ -1,0 +1,7 @@
+Stage: pre-flash bootloader recheck
+Bootloader response absent.
+
+[+] Waiting for Proxmark3 to appear on /dev/cu.usbmodem2101
+[=] 59 found
+[!!] Could not get device info.
+[!!] Aborted on error 4294967295

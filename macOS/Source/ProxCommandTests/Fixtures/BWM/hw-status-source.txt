@@ -1,0 +1,16 @@
+[=] Battery / BWM
+[=]   Charge status....... charging, power good
+[=]   Charge enable....... enabled
+[=]   Charge current...... 300 mA
+[=]   Charge voltage...... 4100 mV
+[=]   Battery SoC......... 74 %
+[=]   Battery voltage..... 3965 mV
+[=]   Battery current..... -82 mA (discharging)
+[=]   Remaining capacity.. 370 mAh
+[=]   Temp (gauge)........ 24.5 C
+[=]   Full charge cap..... 500 mAh (design 500)
+[=]   Battery health...... 100
+[=]   BWM link baud....... 460800 bps
+[=]   BWM fw version...... v1.0.0-14-g4818511
+[=]   BWM power save...... on
+[=]   BWM BLE............. advertising
