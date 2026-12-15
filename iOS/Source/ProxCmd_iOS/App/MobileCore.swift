@@ -48,39 +48,18 @@ struct MobileCapabilities: Equatable {
     static let clientReason = "Connect a positively identified compatible reader."
 }
 
-struct MobileWorkspaceSnapshot: Codable, Equatable {
-    let split: Bool
-    let primary: String
-    let secondary: String
-    let primaryOnRight: Bool
-    let fraction: CGFloat
-
-    func resolve(_ name: String, allowed: (MobileDestination) -> Bool) -> MobileDestination {
-        guard let route = MobileDestination(rawValue: name), allowed(route) else { return .home }
-        return route
-    }
-}
-
 @MainActor @Observable final class MobilePreferences {
     var dark: Bool { didSet { defaults.set(dark, forKey: "dark") } }
-    var restoreWorkspace: Bool {
-        didSet {
-            defaults.set(restoreWorkspace, forKey: "restoreWorkspace")
-            if !restoreWorkspace { defaults.removeObject(forKey: "workspaceLayout") }
-        }
-    }
     var startFromLastTab: Bool { didSet { defaults.set(startFromLastTab, forKey: "startFromLastTab") } }
     var persistOutput: Bool { didSet { defaults.set(persistOutput, forKey: "persistOutput") } }
     var persistHistory: Bool { didSet { defaults.set(persistHistory, forKey: "persistHistory"); if oldValue != persistHistory { onHistoryPersistenceChange?(persistHistory) } } }
     @ObservationIgnored var onHistoryPersistenceChange: ((Bool) -> Void)?
-    var keyboardMode: Bool? { didSet { defaults.set(keyboardMode, forKey: "keyboardMode") } }
     var autoCopy: Bool { didSet { defaults.set(autoCopy, forKey: "autoCopy") } }
     var lastDestination: String { didSet { defaults.set(lastDestination, forKey: "lastDestination") } }
     var wifiHost: String { didSet { defaults.set(wifiHost, forKey: "wifiHost") } }
     var wifiPort: Int { didSet { defaults.set(wifiPort, forKey: "wifiPort") } }
     private(set) var recentWiFiEndpoints: [MobileWiFiEndpoint]
     var menuMode: MobileMenuMode { didSet { defaults.set(menuMode.rawValue, forKey: "menuMode") } }
-    var autoHideMenu: Bool { didSet { defaults.set(autoHideMenu, forKey: "autoHideMenu") } }
     var splitOrientation: MobileSplitOrientation { didSet { defaults.set(splitOrientation.rawValue, forKey: "splitOrientation") } }
     var autoSplitOnDuoOpen: Bool { didSet { defaults.set(autoSplitOnDuoOpen, forKey: "autoSplitOnDuoOpen") } }
     var duoSecondView: MobileDuoSecondView { didSet { defaults.set(duoSecondView.rawValue, forKey: "duoSecondView") } }
@@ -117,7 +96,6 @@ struct MobileWorkspaceSnapshot: Codable, Equatable {
     }
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        autoHideMenu = defaults.bool(forKey: "autoHideMenu")
         let savedMenuMode = defaults.string(forKey: "menuMode")
         menuMode = savedMenuMode == "autoHide" ? .hidden : savedMenuMode.flatMap(MobileMenuMode.init(rawValue:)) ?? .full
         if savedMenuMode == "autoHide" { defaults.set(MobileMenuMode.hidden.rawValue, forKey: "menuMode") }
@@ -141,11 +119,9 @@ struct MobileWorkspaceSnapshot: Codable, Equatable {
         menuOrder = ordered
         hiddenDestinations = Set((defaults.stringArray(forKey: "hiddenDestinations") ?? []).compactMap(MobileDestination.init(rawValue:)).filter(\.canHide))
         dark = defaults.object(forKey: "dark") as? Bool ?? true
-        restoreWorkspace = defaults.bool(forKey: "restoreWorkspace")
         startFromLastTab = defaults.object(forKey: "startFromLastTab") as? Bool ?? defaults.bool(forKey: "restoreDestination")
         persistOutput = defaults.bool(forKey: "persistOutput")
         persistHistory = defaults.bool(forKey: "persistHistory")
-        keyboardMode = defaults.object(forKey: "keyboardMode") as? Bool
         autoCopy = defaults.bool(forKey: "autoCopy")
         lastDestination = defaults.string(forKey: "lastDestination") ?? MobileDestination.home.rawValue
         wifiHost = defaults.string(forKey: "wifiHost") ?? ""
@@ -158,18 +134,6 @@ struct MobileWorkspaceSnapshot: Codable, Equatable {
         recentWiFiEndpoints = Array(recentWiFiEndpoints.prefix(5))
         if let encoded = try? JSONEncoder().encode(recentWiFiEndpoints) { defaults.set(encoded, forKey: "recentWiFiEndpoints") }
     }
-    func savedWorkspace() -> MobileWorkspaceSnapshot? {
-        guard restoreWorkspace, let data = defaults.data(forKey: "workspaceLayout"),
-              let layout = try? JSONDecoder().decode(MobileWorkspaceSnapshot.self, from: data),
-              layout.fraction.isFinite else { return nil }
-        return layout
-    }
-
-    func saveWorkspace(_ layout: MobileWorkspaceSnapshot) {
-        guard restoreWorkspace, let data = try? JSONEncoder().encode(layout) else { return }
-        defaults.set(data, forKey: "workspaceLayout")
-    }
-
     func initialDestination(readOnly: Bool) -> MobileDestination {
         guard startFromLastTab, let destination = MobileDestination(rawValue: lastDestination),
               !(destination.requiresUnlockedWorkspace && readOnly), visibleDestinations().contains(destination) else { return .home }
@@ -302,7 +266,7 @@ struct MobileWorkspaceSnapshot: Codable, Equatable {
         if result.cancelled { terminalOutput += "\nStopped by user." }
         else if result.status != 0 { terminalOutput += "\nCommand ended with status \(result.status)." }
         if preferences.persistOutput { persistTerminal() }
-        if preferences.autoCopy { UIPasteboard.general.string = terminalOutput }
+        if preferences.autoCopy { UIPasteboard.general.string = command + "\n" + terminalOutput }
     }
     func clearTerminalHistory() throws {
         let folder = root.appending(path: "Terminal")

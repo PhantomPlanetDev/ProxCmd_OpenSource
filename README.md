@@ -20,14 +20,6 @@ This repository contains the macOS and iOS/iPadOS source code. OS stands for Ope
 
 These are test builds. Local builds and automated tests passed; physical-device sideloading and reader compatibility have not been verified by those checks. The [release page](https://github.com/PhantomPlanetDev/ProxCmd_OpenSource/releases/tag/v1.0-test.1) includes matching source and checksums.
 
-## Latest Update — v1.1
-
-- Improved support for iPhone Duo
-- Added Auto-Hide Sidebar in settings
-- Added Workspace Restoration in settings
-
-[View all releases](https://github.com/PhantomPlanetDev/ProxCmd_OpenSource/releases)
-
 ## Building the app
 
 - [macOS build instructions](macOS/Docs/BUILD.md)

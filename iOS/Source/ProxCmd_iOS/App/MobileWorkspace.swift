@@ -5,24 +5,6 @@ enum MobileMenuMode: String, CaseIterable {
     case full, slim, hidden
 }
 
-struct MobileMenuAutoHide {
-    static let interval: TimeInterval = 5
-    private(set) var deadline: TimeInterval?
-
-    mutating func noteActivity(at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
-        deadline = time + Self.interval
-    }
-
-    mutating func clear() {
-        deadline = nil
-    }
-
-    func shouldRetract(at time: TimeInterval = ProcessInfo.processInfo.systemUptime, enabled: Bool, interacting: Bool) -> Bool {
-        guard let deadline else { return false }
-        return enabled && !interacting && time >= deadline
-    }
-}
-
 enum MobileNavigationDestination: Hashable {
     case menu, license, card(UUID), compare(UUID), emulate, key(UUID), session(UUID)
 }
@@ -50,86 +32,43 @@ enum MobileDuoPosture: Equatable {
     case closed, transitional, open
 }
 
-enum MobilePane: Hashable {
-    case primary, secondary
-}
-
-struct MobileInputFocus: Hashable {
-    let pane: MobilePane
-    let field: Namespace.ID
-}
-
-private struct MobileInputModifier: ViewModifier {
-    @Environment(\.mobilePane) private var pane
-    @Environment(\.mobileInputFocus) private var focus
-    @Namespace private var field
-
-    func body(content: Content) -> some View {
-        if let focus {
-            content.focused(focus, equals: MobileInputFocus(pane: pane, field: field))
-        } else {
-            content
-        }
-    }
-}
-
-extension View {
-    func mobileInput() -> some View { modifier(MobileInputModifier()) }
-}
-
-extension EnvironmentValues {
-    @Entry var mobilePane: MobilePane = .primary
-    @Entry var mobileInputFocus: FocusState<MobileInputFocus?>.Binding?
-    @Entry var expandedPhone = false
-    @Entry var mobileOcclusion: CGRect = .null
-}
-
-extension GeometryProxy {
-    func localRegion(_ rect: CGRect) -> CGRect {
-        let frame = frame(in: .named("mobile.window"))
-        return rect.intersection(frame).offsetBy(dx: -frame.minX, dy: -frame.minY)
-    }
-
-    var statusRegion: CGRect {
-        guard #available(iOS 27.1, *) else { return .null }
-        return reservedRegions(kind: .occlusion).filter(\.isActive).reduce(CGRect.null) { $0.union($1.frame) }
-    }
-}
-
 struct MobileDuoDisplayGeometry {
-    let size: CGSize
-    let safe: EdgeInsets
-    let region: CGRect
+    let safeWidth: CGFloat
+    let trailingInset: CGFloat
     let isPhone: Bool
+    let topStatusProtection: CGFloat
+    let isTall: Bool
 
-    init(size: CGSize, safe: EdgeInsets, region: CGRect, isPhone: Bool) {
-        self.size = size
-        self.safe = safe
+    init(safeWidth: CGFloat, trailingInset: CGFloat, isPhone: Bool, topStatusProtection: CGFloat = 0, isTall: Bool = false) {
+        self.safeWidth = safeWidth
+        self.trailingInset = trailingInset
         self.isPhone = isPhone
-        let atCorner = (region.minX <= 1 || region.maxX >= size.width - 1)
-            && (region.minY <= 1 || region.maxY >= size.height - 1)
-        self.region = isPhone && atCorner && region.width < size.width / 2 && region.height < size.height / 2 ? region : .null
+        self.topStatusProtection = topStatusProtection
+        self.isTall = isTall
     }
 
-    var expandedPhone: Bool { isPhone && min(size.width, size.height) >= 600 }
-    var hasDuoHeader: Bool { !region.isNull }
-    var workspaceWidth: CGFloat { size.width - margins.leading - margins.trailing }
-    var margins: EdgeInsets {
-        EdgeInsets(top: hasDuoHeader ? 0 : safe.top,
-                   leading: hasDuoHeader ? 0 : safe.leading, bottom: safe.bottom,
-                   trailing: hasDuoHeader ? 0 : safe.trailing)
+    var extendsBelowStatusArea: Bool { isPhone && trailingInset >= 70 }
+    var workspaceWidth: CGFloat { safeWidth + (extendsBelowStatusArea ? trailingInset : 0) }
+    var trailingSafeAreaStartX: CGFloat { safeWidth }
+    var compactHeader: Bool { extendsBelowStatusArea && workspaceWidth < 600 }
+    var compactTallHeader: Bool { extendsBelowStatusArea && isTall }
+    var hasDuoHeader: Bool { isPhone && (extendsBelowStatusArea || topStatusProtection > 0) }
+    var tallDuoHeader: Bool { hasDuoHeader && isTall }
+    var headerHeight: CGFloat { hasDuoHeader ? 26 : 48 }
+    var headerLeadingPadding: CGFloat { hasDuoHeader ? (workspaceWidth < 600 ? 24 : (isTall ? 50 : 60)) : 12 }
+    var headerIconSize: CGFloat { hasDuoHeader ? 15 : 21 }
+    var headerIconWidth: CGFloat { hasDuoHeader ? 28 : 36 }
+    var headerTitleSize: CGFloat { hasDuoHeader ? 18 : 23 }
+    var headerDotSize: CGFloat { hasDuoHeader ? 7 : 11 }
+    var headerContentLift: CGFloat { hasDuoHeader ? -3 : 0 }
+    var singlePaneTopLift: CGFloat {
+        if tallDuoHeader && !extendsBelowStatusArea { return 0 }
+        return compactTallHeader ? (compactHeader ? 16 : 58) : 0
     }
-    var headerHeight: CGFloat { hasDuoHeader ? 48 : 52 }
-    var headerLeadingPadding: CGFloat {
-        let inset: CGFloat = expandedPhone ? (size.width > size.height ? 68 : 58) : (hasDuoHeader ? 26 : 16)
-        return max(inset, region.minX < size.width / 2 && region.minY < headerHeight ? region.maxX + 8 : 0)
-    }
-    var headerTrailingPadding: CGFloat {
-        region.minX > size.width / 2 && region.minY < headerHeight ? size.width - region.minX + 8 : (expandedPhone ? 28 : 14)
-    }
-    var headerSpace: CGFloat { workspaceWidth - headerLeadingPadding - headerTrailingPadding }
-    var headerTitleSize: CGFloat { headerSpace < 390 ? 22 : 25 }
-    var headerIconSize: CGFloat { headerSpace < 390 ? 21 : 23 }
+    // The trailing safe-area boundary is derived from the current window geometry,
+    // rather than fixed to a Duo screen position.
+    var headerTrailingPadding: CGFloat { max(extendsBelowStatusArea ? max(0, trailingInset - 10) : 0, topStatusProtection) }
+    var actionTrailingPadding: CGFloat { max(extendsBelowStatusArea ? max(0, trailingInset - 7) : 0, topStatusProtection) }
 }
 
 struct MobileDuoMorphProgress {
@@ -284,15 +223,9 @@ struct MobileDuoHingeObserver: ViewModifier {
 
 struct MobileSplitSizing {
     static func bounds(length: CGFloat, minimumWidth: CGFloat = 100) -> ClosedRange<CGFloat> {
-        let minimum = max(minimumWidth, min(180, length * 0.3))
+        let minimum = min(180, max(minimumWidth, length * 0.3))
         let lower = min(0.5, minimum / max(length, 1))
         return lower...(1 - lower)
-    }
-    static func stackedShare(_ share: CGFloat, length: CGFloat, first: MobileDestination,
-                             second: MobileDestination) -> CGFloat {
-        guard length < 208, (first == .terminal) != (second == .terminal) else { return share }
-        let terminal = min(104, max(length / 2, length - 56)) / max(1, length)
-        return first == .terminal ? max(share, terminal) : min(share, 1 - terminal)
     }
     static func ratio(position: CGFloat, length: CGFloat, minimumWidth: CGFloat = 100) -> CGFloat {
         let bounds = bounds(length: length, minimumWidth: minimumWidth)
@@ -303,7 +236,6 @@ struct MobileSplitSizing {
 
 struct MobileSplitWorkspace<First: View, Second: View>: View {
     @Environment(MobileData.self) private var data
-    @Environment(\.mobileOcclusion) private var occlusion
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -320,9 +252,6 @@ struct MobileSplitWorkspace<First: View, Second: View>: View {
     let closedWorkspaceSize: CGSize
     let leadingRailWidth: CGFloat
     let excludedLeadingHeight: CGFloat
-    let keyboardOverlap: CGFloat
-    let editingFirst: Bool?
-    let sidebarWidth: CGFloat
     let onManualResize: () -> Void
     @State private var origin: CGFloat?
     @State private var centered = true
@@ -334,9 +263,6 @@ struct MobileSplitWorkspace<First: View, Second: View>: View {
          closedWorkspaceSize: CGSize = .zero,
          leadingRailWidth: CGFloat = 0,
          excludedLeadingHeight: CGFloat = 0,
-         keyboardOverlap: CGFloat,
-         editingFirst: Bool?,
-         sidebarWidth: CGFloat,
          onManualResize: @escaping () -> Void = {},
          @ViewBuilder firstContent: () -> First, @ViewBuilder secondContent: () -> Second) {
         _first = first
@@ -352,9 +278,6 @@ struct MobileSplitWorkspace<First: View, Second: View>: View {
         self.closedWorkspaceSize = closedWorkspaceSize
         self.leadingRailWidth = leadingRailWidth
         self.excludedLeadingHeight = excludedLeadingHeight
-        self.keyboardOverlap = keyboardOverlap
-        self.editingFirst = editingFirst
-        self.sidebarWidth = sidebarWidth
         self.onManualResize = onManualResize
     }
     var body: some View {
@@ -362,14 +285,13 @@ struct MobileSplitWorkspace<First: View, Second: View>: View {
             let preference = data.preferences.splitOrientation
             let compactPhone = UIDevice.current.userInterfaceIdiom == .phone && horizontalSizeClass == .compact
             let phoneLandscape = verticalSizeClass == .compact
-            let normal = CGSize(width: max(0, geometry.size.width - sidebarWidth), height: geometry.size.height + keyboardOverlap)
-            let orientation = preference.resolved(size: normal, compactPhone: compactPhone && !duoAutoUnfolding,
-                phoneLandscape: phoneLandscape, previous: automaticOrientation)
+            let previousOrientation = automaticOrientation
+            let orientation: MobileSplitOrientation = preference.resolved(size: geometry.size,
+                compactPhone: compactPhone && !duoAutoUnfolding,
+                phoneLandscape: phoneLandscape, previous: previousOrientation)
             let stacked = orientation == .horizontal
-            let bounds = editingFirst == nil ? geometry.size : normal
-            let length = max(1, (stacked ? bounds.height : bounds.width) - 16)
-            let terminal = first == .terminal || second == .terminal
-            let minimumWidth: CGFloat = stacked ? (terminal ? 174 : 100) : (terminal ? 190 : 160)
+            let length = max(1, (stacked ? geometry.size.height : geometry.size.width) - 16)
+            let minimumWidth: CGFloat = UIDevice.current.userInterfaceIdiom == .phone && !stacked ? 160 : 100
             let limits = MobileSplitSizing.bounds(length: length, minimumWidth: minimumWidth)
             let visibleAreaCorrection: CGFloat = stacked ? -excludedLeadingHeight / (2 * length) : 0
             let dividerLength = 16 * revealProgress
@@ -378,9 +300,8 @@ struct MobileSplitWorkspace<First: View, Second: View>: View {
             // Measure the requested split from the full workspace, so a Slim
             // navigation rail takes space only from the left pane.
             let requestedFirstLength = fraction * (totalLength + railWidth) - railWidth - dividerLength / 2
-            let clamped = min(limits.upperBound, max(limits.lowerBound,
+            let ratio = min(limits.upperBound, max(limits.lowerBound,
                 requestedFirstLength / length + visibleAreaCorrection))
-            let ratio = stacked ? MobileSplitSizing.stackedShare(clamped, length: length, first: first, second: second) : clamped
             let targetCompanionLength = length * (revealsFirst ? ratio : 1 - ratio)
             let heldCurrentLength = stacked ? closedWorkspaceSize.height : closedWorkspaceSize.width
             let availableLength = totalLength - dividerLength
@@ -404,75 +325,59 @@ struct MobileSplitWorkspace<First: View, Second: View>: View {
             let companionLength = availableLength - currentLength
             let firstLength = revealsFirst ? companionLength : currentLength
             let secondLength = revealsFirst ? currentLength : companionLength
-            let opacity = reduceMotion ? (revealProgress >= 0.99 ? 1.0 : 0.0) : revealProgress
-            let selectorHeight: CGFloat = stacked && length < 300 ? 26 : (compactSelectors ? 36 : 44)
-            let firstSize = stacked ? CGSize(width: bounds.width, height: firstLength) : CGSize(width: firstLength, height: bounds.height)
-            let secondSize = stacked ? CGSize(width: bounds.width, height: secondLength) : CGSize(width: secondLength, height: bounds.height)
-            ZStack(alignment: .topLeading) {
-                workspacePane(firstPane: true, selection: $first, height: selectorHeight, opacity: opacity,
-                              active: editingFirst, size: editingFirst == true ? geometry.size : firstSize) {
-                    if revealProgress > 0 || !revealsFirst { firstContent }
-                }
+            let revealOpacity = duoAutoUnfolding && revealsFirst ? revealProgress : 1
+            let companionOpacity = min(1, max(0, (companionLength - 70) / 60)) * revealOpacity
+            let dividerOpacity = min(1, max(0, (companionLength - 80) / 60)) * revealOpacity
+            let layout = stacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+            let selectorHeight: CGFloat = compactSelectors ? 24 : (UIDevice.current.userInterfaceIdiom == .phone ? 44 : 48)
+            layout {
+                VStack(spacing: 0) {
+                    selector("View 1", selection: $first).padding(.vertical, 2).background(Color("ThemeHeader"))
+                        .frame(height: selectorHeight * revealProgress).layoutPriority(1).clipped().zIndex(1)
+                        .opacity(reduceMotion ? (revealProgress >= 0.99 ? 1 : 0) : revealProgress)
+                    Group {
+                        if revealProgress > 0 || !revealsFirst { firstContent }
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .opacity(revealsFirst ? (reduceMotion ? (companionLength >= 100 ? 1 : 0) : companionOpacity) : 1)
+                }.frame(width: stacked ? nil : firstLength, height: stacked ? firstLength : nil).clipped()
                 divider(length: length, stacked: stacked, minimumWidth: minimumWidth,
                         firstLength: firstLength, railWidth: railWidth,
                         totalLength: totalLength, dividerLength: dividerLength,
                         visibleAreaCorrection: visibleAreaCorrection)
-                    .frame(width: stacked ? bounds.width : dividerLength, height: stacked ? dividerLength : bounds.height)
-                    .offset(x: stacked ? 0 : firstLength, y: stacked ? firstLength : 0)
-                    .opacity(editingFirst == nil ? opacity : 0)
-                    .accessibilityHidden(editingFirst != nil)
-                    .allowsHitTesting(editingFirst == nil && revealProgress >= 0.99)
-                workspacePane(firstPane: false, selection: $second, height: selectorHeight, opacity: opacity,
-                              active: editingFirst.map { !$0 }, size: editingFirst == false ? geometry.size : secondSize) {
-                    if revealProgress > 0 || revealsFirst { secondContent }
+                    .frame(width: stacked ? nil : dividerLength, height: stacked ? dividerLength : nil)
+                    .opacity(reduceMotion ? (companionLength >= 100 ? 1 : 0) : dividerOpacity)
+                    .allowsHitTesting(revealProgress >= 0.99)
+                VStack(spacing: 0) {
+                    selector("View 2", selection: $second).padding(.vertical, 2).background(Color("ThemeHeader"))
+                        .frame(height: selectorHeight * revealProgress).clipped()
+                        .opacity(reduceMotion ? (revealProgress >= 0.99 ? 1 : 0) : revealProgress)
+                    Group {
+                        if revealProgress > 0 || revealsFirst { secondContent }
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .opacity(revealsFirst ? 1 : (reduceMotion ? (companionLength >= 100 ? 1 : 0) : companionOpacity))
+                }.frame(width: stacked ? nil : secondLength, height: stacked ? secondLength : nil).clipped()
+            }.coordinateSpace(name: "split.workspace")
+                .onChange(of: fraction) { _, value in centered = value == 0.5 }
+                .onGeometryChange(for: MobileSplitOrientation.self) { proxy in
+                    preference.resolved(size: proxy.size, compactPhone: compactPhone,
+                        phoneLandscape: phoneLandscape, previous: previousOrientation)
+                } action: { value in
+                    if data.preferences.splitOrientation == .auto && !duoAutoUnfolding { automaticOrientation = value }
+                    origin = nil
                 }
-                .offset(x: stacked || editingFirst == false ? 0 : firstLength + dividerLength,
-                        y: !stacked || editingFirst == false ? 0 : firstLength + dividerLength)
-            }
-            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
-            .clipped()
-            .coordinateSpace(name: "split.workspace")
-            .onChange(of: fraction) { _, value in centered = value == 0.5 }
-            .onChange(of: orientation, initial: true) {
-                if preference == .auto && !duoAutoUnfolding { automaticOrientation = orientation }
-                origin = nil
-            }
         }
     }
-
-    private func workspacePane<Content: View>(firstPane: Bool, selection: Binding<MobileDestination>,
-                                              height: CGFloat, opacity: Double, active: Bool?, size: CGSize,
-                                              @ViewBuilder content: () -> Content) -> some View {
-        let title = firstPane ? "View 1" : "View 2"
-        return VStack(spacing: 0) {
-            GeometryReader { proxy in
-                let region = proxy.localRegion(occlusion)
-                let compact = proxy.size.width - region.width < 145
-                HStack(spacing: 6) {
-                    if !compact { Text(title).fixedSize() }
-                    destinationPicker(title, selection: selection, compact: compact)
-                }
-                .font(.caption).dynamicTypeSize(...DynamicTypeSize.xLarge).foregroundStyle(Color("ThemeSecondary"))
-                .padding(.leading, region.minX < 1 ? region.width : 0)
-                .padding(.trailing, region.maxX >= proxy.size.width ? region.width : 0)
-                .padding(.horizontal, 8)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            }
-            .frame(height: active == true ? 0 : height * revealProgress)
-            .background(Color("ThemeHeader")).clipped()
-            .opacity(active == true ? 0 : opacity)
-            .accessibilityHidden(active == true)
-            content().frame(maxWidth: .infinity, maxHeight: .infinity)
-                .opacity(firstPane == revealsFirst ? opacity : 1)
+    private func selector(_ title: String, selection: Binding<MobileDestination>) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) { Text(title).fixedSize(); destinationPicker(title, selection: selection) }
+            VStack(alignment: .leading, spacing: 0) { Text(title); destinationPicker(title, selection: selection) }
         }
-        .frame(width: max(0, size.width), height: max(0, size.height), alignment: .topLeading)
-        .clipped()
-        .opacity(active == false ? 0 : 1)
-        .allowsHitTesting(active != false)
-        .accessibilityHidden(active == false)
+        .font(.caption)
+        .foregroundStyle(Color("ThemeSecondary"))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 6)
     }
-
-    private func destinationPicker(_ title: String, selection: Binding<MobileDestination>, compact: Bool) -> some View {
+    private func destinationPicker(_ title: String, selection: Binding<MobileDestination>) -> some View {
         Menu {
             ForEach(destinations) { route in
                 Button {
@@ -486,13 +391,13 @@ struct MobileSplitWorkspace<First: View, Second: View>: View {
             }
         } label: {
             HStack(spacing: 4) {
-                Text(compact ? title : selection.wrappedValue.rawValue).lineLimit(1)
+                Text(selection.wrappedValue.rawValue).lineLimit(1)
                 Image(systemName: "chevron.up.chevron.down").font(.caption2)
             }.foregroundStyle(Color("ThemeGreen"))
-                .frame(maxHeight: .infinity)
+                .frame(minHeight: compactSelectors ? 22 : 44)
                 .contentShape(Rectangle())
         }
-        .accessibilityLabel(title + ", " + selection.wrappedValue.rawValue)
+        .fixedSize(horizontal: true, vertical: false)
         .accessibilityIdentifier("workspace." + title)
     }
     private func divider(length: CGFloat, stacked: Bool, minimumWidth: CGFloat,

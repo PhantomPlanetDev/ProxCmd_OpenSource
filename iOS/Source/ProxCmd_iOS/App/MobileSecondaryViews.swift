@@ -1,25 +1,208 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+struct MobileTerminalView: View {
+    @Environment(MobileData.self) private var data
+    @Environment(MobileReader.self) private var reader
+    let duoTopTrailingInset: CGFloat
+    @Binding var input: String
+    @State private var search = ""
+    @State private var catalog = false
+    @State private var history = false
+    private var running: Bool { reader.operation == "Terminal" }
+    @State private var savedExpanded = false
+    @FocusState private var commandFocused: Bool
+    var body: some View {
+        GeometryReader { geometry in
+            ScrollViewReader { proxy in
+                ScrollView {
+                    terminalLayout(width: geometry.size.width,
+                                   outputHeight: max(120, geometry.size.height - (duoTopTrailingInset > 0 ? 155 : 205)))
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .accessibilityIdentifier("terminal.outerScroll")
+                .onChange(of: commandFocused) { _, focused in
+                    if focused {
+                        Task { @MainActor in
+                            await Task.yield()
+                            proxy.scrollTo("terminal.input", anchor: .bottom)
+                        }
+                    }
+                }
+            }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        .sheet(isPresented: $catalog) {
+            NavigationStack {
+                List { Group { 
+                    ForEach(MobileCommandBrowser.results(query: search, metadata: data.commandMetadata), id: \.command) { entry in
+                        Button { input = entry.command; catalog = false } label: {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(entry.command).font(.body.monospaced())
+                                Text(entry.humanHelp ?? entry.description).font(.caption).foregroundStyle(Color("ThemeSecondary"))
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                        }.accessibilityIdentifier("command.result." + entry.command)
+                    }
+                }.modifier(MobilePanelRow())
+                }.scrollContentBackground(.hidden).contentMargins(.horizontal, 8, for: .scrollContent).background(Color("ThemeBackground")).searchable(text: $search, prompt: "Search commands and help").navigationTitle("Commands").navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { catalog = false } } }
+            }
+        }
+        .sheet(isPresented: $history) { NavigationStack { List(Array(data.terminalHistory.enumerated()), id: \.offset) { _, command in Group { Button(command) { input = command; history = false } }.modifier(MobilePanelRow())
+        }.scrollContentBackground(.hidden).contentMargins(.horizontal, 8, for: .scrollContent).background(Color("ThemeBackground")).navigationTitle("History").navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { history = false } } } } }
+    }
+    private func terminalLayout(width: CGFloat, outputHeight: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            Group {
+                if width - duoTopTrailingInset >= (duoTopTrailingInset > 0 ? 260 : 350) {
+                    HStack(spacing: 5) { terminalTitle; Spacer(minLength: 0); terminalControls }.frame(minHeight: 34)
+                } else if width >= 215 {
+                    VStack(alignment: .leading, spacing: 4) {
+                        terminalTitle
+                        HStack(spacing: 5) { Spacer(minLength: 0); terminalControls }
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 4) { terminalTitle; terminalControls }
+                }
+            }.buttonStyle(MobileTerminalHeaderButtonStyle(compact: duoTopTrailingInset > 0))
+                .padding(.leading, 10)
+                .padding(.trailing, duoTopTrailingInset + (duoTopTrailingInset > 0 ? 2 : 10))
+                .padding(.top, 4)
+                .padding(.bottom, 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color("ThemeBackground"))
+            terminalCard(width: max(1, width - 36), outputHeight: outputHeight)
+                .padding(10).overlay(RoundedRectangle(cornerRadius: 5).stroke(Color("ThemeBorder")))
+                .padding(8)
+        }
+    }
+    private func terminalCard(width: CGFloat, outputHeight: CGFloat) -> some View {
+        let safeTrailingInset = max(0, duoTopTrailingInset - 22)
+        return VStack(alignment: .leading, spacing: 10) {
+            ViewThatFits(in: .horizontal) {
+                identity.fixedSize(horizontal: true, vertical: false)
+                identity.lineLimit(width >= 280 ? 2 : 1).truncationMode(.tail)
+            }
+            Divider().overlay(Color("ThemeGreen")).accessibilityIdentifier("terminal.identity.divider")
+            ScrollViewReader { proxy in
+                ScrollView([.vertical, .horizontal]) {
+                    Text(running ? reader.commandOutput : data.terminalOutput).font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .topLeading).id("output")
+                }.frame(height: outputHeight)
+                    .background(Color("ThemeTerminalBackground")).accessibilityIdentifier("terminal.output")
+                    .onChange(of: running) { _, value in if !value { proxy.scrollTo("output", anchor: .bottomLeading) } }
+            }
+            Divider().overlay(Color("ThemeBorder"))
+            VStack(alignment: .leading, spacing: 2) {
+            Group {
+                if width - duoTopTrailingInset >= 220 {
+                    HStack(spacing: 8) { prompt; commandField; runButton; Color.clear.frame(width: safeTrailingInset) }
+                } else if width - duoTopTrailingInset >= 110 {
+                    VStack(alignment: .leading, spacing: 5) { prompt; HStack(spacing: 5) { commandField; runButton; Color.clear.frame(width: safeTrailingInset) } }
+                } else {
+                    VStack(alignment: .leading, spacing: 5) { prompt; commandField; runButton }
+                }
+            }.fixedSize(horizontal: false, vertical: true)
+            Button { savedExpanded.toggle() } label: {
+                Text(width < 130 ? "Saved\nCommands" : "Saved Commands").font(.caption)
+                    .lineLimit(width < 130 ? 2 : 1).minimumScaleFactor(0.8)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .buttonStyle(MobileTerminalHeaderButtonStyle(compact: duoTopTrailingInset > 0))
+            .accessibilityLabel("Saved Commands")
+            .accessibilityValue(savedExpanded ? "Expanded" : "Collapsed")
+            .accessibilityIdentifier("terminal.savedCommands")
+            }
+            if savedExpanded {
+                if !data.snippets.snippets.isEmpty {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 10) {
+                            ForEach(data.snippets.snippets) { snippet in
+                                HStack(alignment: .top, spacing: 4) {
+                                    Button { input = snippet.command } label: {
+                                        VStack(alignment: .leading, spacing: 3) { Text(snippet.command); Text(data.commandMetadata?.entry(for: snippet.command)?.description ?? "Help unavailable").font(.caption).foregroundStyle(Color("ThemeSecondary")) }
+                                    }.accessibilityIdentifier("saved.command." + snippet.command)
+                                    Spacer(minLength: 0)
+                                    Button("Delete", systemImage: "trash", role: .destructive) { do { try data.snippets.remove(snippet.id) } catch { data.error = error.localizedDescription } }.labelStyle(.iconOnly)
+                                    Color.clear.frame(width: safeTrailingInset)
+                                }
+                            }
+                        }
+                    }.frame(height: min(150, CGFloat(data.snippets.snippets.count) * 60))
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { savePrompt; autoCopy }
+                    VStack(alignment: .leading, spacing: 4) { savePrompt; autoCopy }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+    private var identity: some View {
+        Text("ProxCmd_ Terminal — " + MobileClientIdentity.terminalDisplay)
+            .font(.system(size: 12, weight: .semibold, design: .monospaced)).accessibilityIdentifier("terminal.identity")
+    }
+    private var terminalTitle: some View {
+        Text("TERMINAL").font(.system(size: 18, weight: .semibold, design: .monospaced)).foregroundStyle(Color("ThemeOrange")).lineLimit(1).fixedSize().accessibilityIdentifier("page.heading")
+    }
+    private var terminalControls: some View {
+        HStack(spacing: 5) {
+            Button { history = true } label: { Text("Hist").fixedSize() }
+                .disabled(data.terminalHistory.isEmpty).accessibilityLabel("History").accessibilityIdentifier("terminal.history")
+            Button { search = ""; catalog = true } label: { Text("Cmd").fixedSize() }
+                .accessibilityLabel("Commands").accessibilityIdentifier("terminal.commands")
+            Button { do { try data.clearTerminalOutput() } catch { data.error = error.localizedDescription } } label: { Text("Clear").fixedSize() }
+                .disabled(running || data.terminalOutput.isEmpty)
+                .accessibilityLabel("Clear Output")
+                .accessibilityIdentifier("terminal.clearOutput")
+        }.fixedSize(horizontal: true, vertical: true)
+    }
+    private var prompt: some View { Text("ProxCmd_ >").font(.system(size: 12, design: .monospaced)).foregroundStyle(Color("ThemeOrange")).fixedSize() }
+    private var commandField: some View { TextField("Type a command", text: $input).textInputAutocapitalization(.never).autocorrectionDisabled().focused($commandFocused).onSubmit { run() }.frame(minWidth: 40, maxWidth: .infinity, minHeight: duoTopTrailingInset > 0 ? 32 : 44).layoutPriority(1).id("terminal.input") }
+    private var runButton: some View {
+        Button { run() } label: { Text("Run").frame(minWidth: 44, minHeight: duoTopTrailingInset > 0 ? 30 : 44).contentShape(Rectangle()) }
+            .buttonStyle(MobileTerminalHeaderButtonStyle(compact: duoTopTrailingInset > 0))
+            .fixedSize().disabled(running || reader.operation != nil || input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
+    private var autoCopy: some View {
+        HStack(spacing: 6) { Text("Auto-copy").font(.caption); autoCopyToggle.labelsHidden() }
+            .fixedSize(horizontal: true, vertical: false)
+    }
+    private var autoCopyToggle: some View {
+        Toggle("Auto-copy", isOn: Binding(get: { data.preferences.autoCopy }, set: { data.preferences.autoCopy = $0 })).font(.caption).accessibilityIdentifier("terminal.autoCopy")
+    }
+    private var savePrompt: some View {
+        Button { do { try data.snippets.add(command: input, metadata: data.commandMetadata) } catch { data.error = error.localizedDescription } } label: {
+            Text("Save Prompt").frame(minHeight: duoTopTrailingInset > 0 ? 30 : 44).contentShape(Rectangle())
+        }.buttonStyle(MobileTerminalHeaderButtonStyle(compact: duoTopTrailingInset > 0))
+            .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).fixedSize(horizontal: true, vertical: false)
+    }
+    private func run() {
+        guard !running, !data.readOnly else { return }
+        do {
+            let command = try MobileTerminalInput.prepare(input)
+            data.recordTerminalCommand(command)
+            input = ""
+            Task {
+                do {
+                    let result = try await reader.run(command, readOnly: data.readOnly, label: "Terminal")
+                    data.finishTerminal(command: command, result: result)
+                } catch { data.terminalOutput = error.localizedDescription }
+            }
+        } catch { data.error = error.localizedDescription }
+    }
+}
+
 struct MobileSettingsView: View {
-    @Environment(\.expandedPhone) private var expandedPhone
     @Environment(MobileData.self) private var data
     @State private var clearingHistory = false
     var body: some View {
         @Bindable var preferences = data.preferences
         Form {
-            MobilePageHeading(.settings)
             Section("Appearance") {
                 Toggle(isOn: $preferences.dark) { Label(preferences.dark ? "Dark" : "Light", systemImage: preferences.dark ? "moon" : "sun.max") }.accessibilityIdentifier("appearance.dark")
             }.modifier(MobilePanelRow())
             Section("General") {
-                Toggle("Workspace Restoration", isOn: $preferences.restoreWorkspace)
-                    .accessibilityIdentifier("settings.restoreWorkspace")
-                Toggle("Start from last opened tab", isOn: $preferences.startFromLastTab)
-                    .disabled(preferences.restoreWorkspace)
-                    .accessibilityIdentifier("settings.startFromLastTab")
-                Text(preferences.restoreWorkspace ? "Restore both views and the divider. Locked tabs open Home." : "Off: open Home. Locked tabs open Home.")
-                    .font(.caption).foregroundStyle(Color("ThemeSecondary"))
+                Toggle("Start from last opened tab", isOn: $preferences.startFromLastTab).accessibilityIdentifier("settings.startFromLastTab")
+                Text("Off: open Home. Locked tabs open Home.").font(.caption).foregroundStyle(Color("ThemeSecondary"))
                 Picker("Split-View Orientation", selection: $preferences.splitOrientation) {
                     ForEach(MobileSplitOrientation.allCases, id: \.self) { Text($0.title).tag($0) }
                 }.accessibilityIdentifier("settings.splitOrientation")
@@ -63,14 +246,9 @@ struct MobileSettingsView: View {
                     Text("Slim").tag(MobileMenuMode.slim)
                     Text("Hidden").tag(MobileMenuMode.hidden)
                 }.accessibilityIdentifier("settings.menuMode")
-                Toggle("Auto-Hide Sidebar", isOn: $preferences.autoHideMenu).accessibilityIdentifier("settings.autoHide")
                 NavigationLink("Menu Order & Visibility", value: MobileNavigationDestination.menu)
             }.modifier(MobilePanelRow())
             Section("Terminal") {
-                Toggle("Keyboard Mode", isOn: Binding(
-                    get: { preferences.keyboardMode ?? expandedPhone },
-                    set: { preferences.keyboardMode = $0 }
-                )).accessibilityIdentifier("settings.keyboardMode")
                 Toggle("Save command history across launches", isOn: $preferences.persistHistory)
                 Toggle("Restore Terminal output after restart", isOn: $preferences.persistOutput)
                 Text("Restores output; commands do not rerun.").font(.caption).foregroundStyle(Color("ThemeSecondary"))
@@ -99,7 +277,7 @@ struct MobileMenuCustomizationView: View {
             Section {
                 ForEach(data.preferences.menuOrder) { route in
                     HStack {
-                        Label { Text(route.rawValue) } icon: { MobileRouteIcon(route: route, size: 17) }
+                        Label(route.rawValue, systemImage: route.symbol)
                         if route.canHide {
                             Toggle("Show " + route.rawValue, isOn: Binding(get: { !data.preferences.hiddenDestinations.contains(route) }, set: { data.preferences.setVisible($0, for: route) })).labelsHidden()
                         } else { Spacer(); Text("Always shown").font(.caption).foregroundStyle(Color("ThemeSecondary")) }
@@ -127,10 +305,10 @@ struct MobileTerminalHeaderButtonStyle: ButtonStyle {
 }
 
 struct MobileDeviceView: View {
+    let compactDuo: Bool
     @Environment(MobileReader.self) private var reader
     var body: some View {
         ScrollView {
-            MobilePageHeading(.device)
             VStack(spacing: 12) {
                 MobileCard(title: "Hardware") {
                     Text(reader.profile?.hardware.displayName ?? reader.name).font(.headline)
@@ -159,7 +337,7 @@ struct MobileDeviceView: View {
                     LabeledContent("Client Capabilities Version", value: String(MobileClientIdentity.capabilities))
                     LabeledContent("Client Source Revision", value: String(MobileClientIdentity.revision.prefix(9)))
                 }
-            }.padding(.horizontal, 8).padding(.top, 6).padding(.bottom, 12)
+            }.padding(.horizontal, 8).padding(.top, compactDuo ? 4 : 12).padding(.bottom, 12)
         }
     }
 }
@@ -169,9 +347,7 @@ struct MobileEmulateView: View {
     @Environment(MobileData.self) private var data
     @State private var help = false
     var body: some View {
-        List {
-            MobilePageHeading(.emulate)
-            Group {
+        List { Group { 
             HStack { Button("Quick Read") { reader.quickRead() }.disabled(!reader.supportsCommands || reader.operation != nil); Button("About Quick Read", systemImage: "info.circle") { help = true }.labelStyle(.iconOnly) }
             if let operation = reader.operation { Text(operation); Button("Stop \(operation)") { reader.stopOperation() } }
             else if reader.emulation == .active { Text("Emulating"); Button("Stop Emulation") { reader.stopOperation() } }
@@ -191,6 +367,7 @@ struct MobileEmulateView: View {
 }
 
 struct MobileWriteView: View {
+    let compactDuo: Bool
     @Environment(MobileData.self) private var data
     var body: some View {
         ScrollView {
@@ -202,7 +379,7 @@ struct MobileWriteView: View {
                         Text("A verified wireless backup, write and restore executor is not available for this format.").font(.caption).foregroundStyle(Color("ThemeSecondary"))
                     }
                 }
-            }.padding(.horizontal, 8).padding(.top, 6).padding(.bottom, 12)
+            }.padding(.horizontal, 8).padding(.top, compactDuo ? 4 : 12).padding(.bottom, 12)
         }
     }
 }
@@ -212,10 +389,8 @@ struct MobileSessionsView: View {
     @State private var name = ""
     @State private var deleting: ResearchSession?
     var body: some View {
-        List {
-            MobilePageHeading(.sessions)
-            Group {
-            HStack { TextField("Session name", text: $name).mobileInput(); Button("Add") { do { try data.createSession(name); name = "" } catch { data.error = error.localizedDescription } }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
+        List { Group { 
+            HStack { TextField("Session name", text: $name); Button("Add") { do { try data.createSession(name); name = "" } catch { data.error = error.localizedDescription } }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
             ForEach(data.sessions) { session in
                 NavigationLink(value: MobileNavigationDestination.session(session.id)) { VStack(alignment: .leading) { Text(session.name); Text(session.updatedAt, style: .date).font(.caption) } }
                     .swipeActions { Button("Delete", role: .destructive) { deleting = session } }
@@ -236,7 +411,7 @@ struct MobileSessionDetail: View {
     var body: some View {
         if let session = data.sessions.first(where: { $0.id == id }) {
             Form { Group { 
-                TextField("Notes", text: $notes, axis: .vertical).mobileInput()
+                TextField("Notes", text: $notes, axis: .vertical)
                 Button("Save Notes") { do { var copy = session; copy.notes = notes; copy.updatedAt = .now; try data.sessionStore.save(copy); data.reload() } catch { data.error = error.localizedDescription } }
                 Section("Referenced records") { ForEach(session.references) { Text($0.label) }; if session.references.isEmpty { Text("No linked records") } }
             } .modifier(MobilePanelRow())
