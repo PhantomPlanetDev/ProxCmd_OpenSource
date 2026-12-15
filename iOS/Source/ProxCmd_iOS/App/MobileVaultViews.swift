@@ -13,9 +13,11 @@ struct MobileKeyVaultView: View {
     @State private var mode = IClassKeyCheckMode.standard
     @State private var deletingDictionary: KeyDictionary?
     var body: some View {
-        List { Group { 
+        List {
+            MobilePageHeading(.keys)
+            Group {
             Picker("Key Vault", selection: $dictionaries) { Text("Dictionaries").tag(true); Text("Saved Keys").tag(false) }.pickerStyle(.segmented)
-            TextField("Search Key Vault", text: $search)
+            TextField("Search Key Vault", text: $search).mobileInput()
             Picker("Technology", selection: $filter) { Text("All").tag("All"); ForEach(KeyFamily.allCases) { Text($0.rawValue).tag($0.rawValue) } }
             if dictionaries {
                 Picker("Import technology", selection: $family) { ForEach(KeyFamily.allCases) { Text($0.rawValue).tag($0) } }
@@ -61,11 +63,11 @@ struct MobileAddKeyView: View {
     var body: some View {
         NavigationStack {
             Form { Group { 
-                TextField("Name", text: $name)
+                TextField("Name", text: $name).mobileInput()
                 Picker("Technology", selection: $family) { ForEach(KeyFamily.allCases) { Text($0.rawValue).tag($0) } }
                 Picker("Role", selection: $role) { ForEach(KeyRole.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
                 if family == .iclass { Picker("Mode", selection: $mode) { ForEach(IClassKeyCheckMode.allCases) { Text($0.title).tag($0) } } }
-                SecureField("Key in hexadecimal", text: $hex).textInputAutocapitalization(.characters).autocorrectionDisabled()
+                SecureField("Key in hexadecimal", text: $hex).mobileInput().textInputAutocapitalization(.characters).autocorrectionDisabled()
                 Text("The secret is kept in the device Keychain. Imported keys are unverified until a supported key check confirms them.").font(.caption)
                 if let error { Text(error).foregroundStyle(Color("ThemeError")) }
             } .modifier(MobilePanelRow())

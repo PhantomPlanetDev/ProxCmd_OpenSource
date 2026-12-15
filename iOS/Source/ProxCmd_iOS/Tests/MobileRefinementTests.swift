@@ -1,8 +1,39 @@
 import XCTest
 import UIKit
+import SwiftUI
 @testable import ProxCmd_Community
 
 @MainActor final class MobileRefinementTests: XCTestCase {
+    func testWorkspaceRestorationRespectsLayoutAndPermissionChanges() throws {
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let preferences = MobilePreferences(defaults: defaults)
+        XCTAssertFalse(preferences.restoreWorkspace)
+        let layout = MobileWorkspaceSnapshot(split: true, primary: "Terminal", secondary: "Library",
+                                             primaryOnRight: true, fraction: 0.37)
+        preferences.saveWorkspace(layout)
+        XCTAssertNil(preferences.savedWorkspace())
+        preferences.restoreWorkspace = true
+        for orientation in MobileSplitOrientation.allCases {
+            preferences.splitOrientation = orientation
+            preferences.saveWorkspace(layout)
+            let next = MobilePreferences(defaults: defaults)
+            XCTAssertEqual(next.splitOrientation, orientation)
+            let saved = try XCTUnwrap(next.savedWorkspace())
+            XCTAssertEqual(saved, layout)
+            XCTAssertEqual(saved.resolve(saved.primary) { !$0.requiresUnlockedWorkspace }, .home)
+            XCTAssertEqual(saved.resolve(saved.secondary) { _ in true }, .library)
+            XCTAssertEqual(saved.resolve(saved.secondary) { _ in false }, .home)
+            XCTAssertEqual(saved.resolve("Unknown") { _ in true }, .home)
+        }
+        let single = MobileWorkspaceSnapshot(split: false, primary: "Device", secondary: "Library",
+                                             primaryOnRight: false, fraction: 0.65)
+        preferences.saveWorkspace(single)
+        XCTAssertEqual(MobilePreferences(defaults: defaults).savedWorkspace(), single)
+        preferences.restoreWorkspace = false
+        XCTAssertNil(MobilePreferences(defaults: defaults).savedWorkspace())
+        XCTAssertNil(defaults.data(forKey: "workspaceLayout"))
+    }
+
     func testDuoPercentageUpdatesClampPersistAndRemainNonrecursive() {
         let suite = "duo-percentage-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
@@ -254,6 +285,38 @@ import UIKit
         XCTAssertTrue(text.contains("GNU GENERAL PUBLIC LICENSE"))
         XCTAssertGreaterThan(text.count, 1000)
     }
+    func testAutoHideDeadlineAndInteractionAreDeterministic() {
+        var timer = MobileMenuAutoHide()
+        let start: TimeInterval = 1_000
+        timer.noteActivity(at: start)
+        XCTAssertEqual(timer.deadline, start + 5)
+        XCTAssertFalse(timer.shouldRetract(at: start + 4.99, enabled: true, interacting: false))
+        XCTAssertFalse(timer.shouldRetract(at: start + 6, enabled: false, interacting: false))
+        XCTAssertFalse(timer.shouldRetract(at: start + 6, enabled: true, interacting: true))
+        timer.noteActivity(at: start + 4)
+        XCTAssertFalse(timer.shouldRetract(at: start + 8, enabled: true, interacting: false))
+        XCTAssertTrue(timer.shouldRetract(at: start + 9, enabled: true, interacting: false))
+        timer.clear()
+        XCTAssertFalse(timer.shouldRetract(at: start + 20, enabled: true, interacting: false))
+    }
+
+    func testAutoHidePreferencePersistsIndependentlyOfFullAndSlimModes() {
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let preferences = MobilePreferences(defaults: defaults)
+        XCTAssertEqual(preferences.menuMode, .full)
+        XCTAssertFalse(preferences.autoHideMenu)
+        preferences.autoHideMenu = true
+        preferences.menuMode = .slim
+        let relaunched = MobilePreferences(defaults: defaults)
+        XCTAssertTrue(relaunched.autoHideMenu)
+        XCTAssertEqual(relaunched.menuMode, .slim)
+        relaunched.menuMode = .full
+        XCTAssertTrue(MobilePreferences(defaults: defaults).autoHideMenu)
+        relaunched.autoHideMenu = false
+        XCTAssertFalse(MobilePreferences(defaults: defaults).autoHideMenu)
+        XCTAssertEqual(MobilePreferences(defaults: defaults).menuMode, .full)
+    }
+
     func testMenuVisibilityOrderPersistenceAndEssentialRoutes() {
         let defaults = UserDefaults(suiteName: UUID().uuidString)!
         let preferences = MobilePreferences(defaults: defaults)
@@ -378,36 +441,52 @@ import UIKit
         XCTAssertEqual(MobilePreferences(defaults: defaults).duoDefaultDestination, .home)
     }
 
-    func testDuoDisplayGeometryRecoversWidthBelowStatusArea() {
-        let closed = MobileDuoDisplayGeometry(safeWidth: 382, trailingInset: 84, isPhone: true)
-        XCTAssertTrue(closed.extendsBelowStatusArea)
-        XCTAssertEqual(closed.workspaceWidth, 466)
-        XCTAssertEqual(closed.trailingSafeAreaStartX, 382)
-        XCTAssertTrue(closed.compactHeader)
-        XCTAssertEqual(closed.headerHeight, 26)
-        XCTAssertEqual(closed.headerLeadingPadding, 24)
-        XCTAssertEqual(closed.headerIconSize, 15)
-        XCTAssertEqual(closed.headerTrailingPadding, 74)
-        XCTAssertEqual(closed.actionTrailingPadding, 77)
+    func testDuoDisplayUsesBothEdgesAndProtectsStatusControls() {
+        for x in [CGFloat(0), 594] {
+            let region = CGRect(x: x, y: 0, width: 84, height: 82)
+            let phone = MobileDuoDisplayGeometry(size: CGSize(width: 678, height: 466),
+                safe: EdgeInsets(top: 0, leading: x == 0 ? 84 : 0, bottom: 20, trailing: x == 0 ? 0 : 84),
+                region: region, isPhone: true)
+            XCTAssertEqual(phone.workspaceWidth, 678)
+            XCTAssertFalse(phone.expandedPhone)
+            XCTAssertGreaterThanOrEqual(phone.headerHeight, 44)
+            XCTAssertGreaterThanOrEqual(x == 0 ? phone.headerLeadingPadding : phone.headerTrailingPadding, region.width)
+            XCTAssertEqual(phone.margins.bottom, 20)
+        }
+        let standard = MobileDuoDisplayGeometry(size: CGSize(width: 874, height: 402),
+            safe: EdgeInsets(top: 0, leading: 62, bottom: 20, trailing: 62), region: .null, isPhone: true)
+        XCTAssertEqual(standard.workspaceWidth, 750)
+        XCTAssertFalse(standard.expandedPhone)
+        let tablet = MobileDuoDisplayGeometry(size: CGSize(width: 820, height: 1100),
+            safe: EdgeInsets(), region: .null, isPhone: false)
+        XCTAssertFalse(tablet.expandedPhone)
+    }
 
-        let open = MobileDuoDisplayGeometry(safeWidth: 867, trailingInset: 84, isPhone: true)
-        XCTAssertEqual(open.workspaceWidth, 951)
-        XCTAssertEqual(open.trailingSafeAreaStartX, 867)
-        XCTAssertFalse(open.compactHeader)
-        XCTAssertEqual(open.headerHeight, 26)
-        XCTAssertEqual(open.headerLeadingPadding, 60)
-        XCTAssertEqual(open.actionTrailingPadding, 77)
+    func testShortStackKeepsCommandRowAndOutputAboveKeyboard() {
+        let length: CGFloat = 170
+        for first in [true, false] {
+            let share = MobileSplitSizing.stackedShare(0.5, length: length, first: first ? .terminal : .home,
+                                                       second: first ? .home : .terminal)
+            XCTAssertGreaterThanOrEqual(length * (first ? share : 1 - share), 104)
+        }
+        XCTAssertEqual(MobileSplitSizing.stackedShare(0.3, length: 600, first: .terminal, second: .home), 0.3)
+        XCTAssertEqual(MobileSplitSizing.stackedShare(0.5, length: length, first: .terminal, second: .terminal), 0.5)
+    }
 
-        let regularPhone = MobileDuoDisplayGeometry(safeWidth: 390, trailingInset: 0, isPhone: true)
-        XCTAssertFalse(regularPhone.extendsBelowStatusArea)
-        XCTAssertEqual(regularPhone.workspaceWidth, 390)
-        XCTAssertEqual(regularPhone.headerHeight, 48)
-        XCTAssertEqual(regularPhone.actionTrailingPadding, 0)
-
-        let iPad = MobileDuoDisplayGeometry(safeWidth: 820, trailingInset: 100, isPhone: false)
-        XCTAssertFalse(iPad.extendsBelowStatusArea)
-        XCTAssertEqual(iPad.workspaceWidth, 820)
-        XCTAssertEqual(iPad.actionTrailingPadding, 0)
+    func testKeyboardModeUsesAvailableSpaceUntilExplicitChoice() {
+        let suite = "keyboard-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = MobilePreferences(defaults: defaults)
+        XCTAssertNil(preferences.keyboardMode)
+        for size in [CGSize(width: 951, height: 669), CGSize(width: 669, height: 951)] {
+            let display = MobileDuoDisplayGeometry(size: size, safe: EdgeInsets(), region: .null, isPhone: true)
+            XCTAssertTrue(display.expandedPhone)
+        }
+        for enabled in [false, true] {
+            preferences.keyboardMode = enabled
+            XCTAssertEqual(MobilePreferences(defaults: defaults).keyboardMode, enabled)
+        }
     }
 
     func testDuoSplitRatioMigratesPresetsAndPersists() {
@@ -465,19 +544,12 @@ import UIKit
             compactPhone: false, phoneLandscape: false, previous: nil), .horizontal)
         XCTAssertEqual(MobileSplitOrientation.auto.resolved(size: CGSize(width: 900, height: 440),
             compactPhone: false, phoneLandscape: true, previous: nil), .vertical)
-        let tall = MobileDuoDisplayGeometry(safeWidth: 440, trailingInset: 0,
-            isPhone: true, topStatusProtection: 78, isTall: true)
-        XCTAssertEqual(tall.headerTrailingPadding, 78)
-        XCTAssertEqual(tall.actionTrailingPadding, 78)
-        XCTAssertEqual(tall.headerHeight, 26)
-        XCTAssertEqual(tall.headerIconSize, 15)
-        XCTAssertEqual(tall.singlePaneTopLift, 0)
-        XCTAssertEqual(MobileDuoDisplayGeometry(safeWidth: 382, trailingInset: 84,
-            isPhone: true, isTall: true).headerLeadingPadding, 24)
-        XCTAssertEqual(MobileDuoDisplayGeometry(safeWidth: 382, trailingInset: 84,
-            isPhone: true, isTall: true).singlePaneTopLift, 16)
-        XCTAssertEqual(MobileDuoDisplayGeometry(safeWidth: 585, trailingInset: 84,
-            isPhone: true, isTall: true).singlePaneTopLift, 58)
+        let tall = MobileDuoDisplayGeometry(size: CGSize(width: 669, height: 951),
+            safe: EdgeInsets(top: 82, leading: 0, bottom: 34, trailing: 0),
+            region: CGRect(x: 535, y: 0, width: 134, height: 82), isPhone: true)
+        XCTAssertGreaterThanOrEqual(tall.headerTrailingPadding, 134)
+        XCTAssertEqual(tall.workspaceWidth, 669)
+        XCTAssertEqual(tall.margins.bottom, 34)
     }
 
     func testDuoUnfoldWaitsForHalfwayAndKeepsTargetRatioDuringReveal() {
@@ -682,6 +754,16 @@ import UIKit
         XCTAssertEqual(data.terminalHistory.filter { $0 == "help" }.count, 2)
         XCTAssertEqual(MobileData(root: data.root, defaults: defaults).terminalHistory, data.terminalHistory)
         XCTAssertEqual(data.terminalOutput, "")
+    }
+
+    func testAutoCopyOnlyCopiesCompletedOutput() {
+        let data = isolated()
+        data.preferences.autoCopy = true
+        data.finishTerminal(command: "help", result: NativeCommandResult(status: 0, output: "line one\nline two\n"))
+        XCTAssertEqual(UIPasteboard.general.string, "line one\nline two\n")
+        data.preferences.autoCopy = false
+        data.finishTerminal(command: "help", result: NativeCommandResult(status: 0, output: "new output"))
+        XCTAssertEqual(UIPasteboard.general.string, "line one\nline two\n")
     }
 
     func testTerminalOutputRetentionMatchesMacWithoutExecutingOrResetting() throws {

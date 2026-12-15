@@ -1,7 +1,6 @@
 import SwiftUI
 
 struct MobileSecurityView: View {
-    let compactDuo: Bool
     @Environment(MobileData.self) private var data
     @Environment(MobileReader.self) private var reader
     @State private var dictionaryID: UUID?
@@ -21,7 +20,7 @@ struct MobileSecurityView: View {
                     Text("Tests selected keys against the current card. Matching secrets are saved in Key Vault.").font(.caption)
                 } else { Text(context == .unsupported ? "No supported security workflow for this card." : "Scan and read an iCLASS card first.").font(.caption) }
                 if let message { Text(message).font(.caption) }
-            }.padding(.horizontal, 8).padding(.top, compactDuo ? 4 : 12).padding(.bottom, 12)
+            }.padding(.horizontal, 8).padding(.top, 6).padding(.bottom, 12)
         }
     }
     private func check() {

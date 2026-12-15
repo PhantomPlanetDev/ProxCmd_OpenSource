@@ -14,7 +14,9 @@ import SwiftUI
             let state = MobileData(root: root, defaults: defaults)
             if arguments.contains("--mobile-fixtures") { try? state.installSampleData() }
             _data = State(initialValue: state)
-            _reader = State(initialValue: MobileReader(hardwareAllowed: false))
+            let testReader = MobileReader(hardwareAllowed: false)
+            if arguments.contains("--mobile-terminal-stream-fixture") { testReader.injectMock() }
+            _reader = State(initialValue: testReader)
             return
         }
 #endif
@@ -24,6 +26,7 @@ import SwiftUI
     var body: some Scene {
         WindowGroup {
             MobileShell().environment(data).environment(reader)
+                .statusBarHidden(true)
                 .preferredColorScheme(data.preferences.dark ? .dark : .light)
                 .tint(Color("ThemeGreen"))
                 .task { [data, reader] in
@@ -42,11 +45,14 @@ struct MobileShell: View {
     @Environment(MobileData.self) private var data
     @Environment(MobileReader.self) private var reader
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var destination: MobileDestination = .home
     @State private var second: MobileDestination = .device
     @State private var drawer = false
     @State private var fullSidebarVisible = true
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @State private var slimMenuVisible = true
+    @State private var menuAutoHide = MobileMenuAutoHide()
+    @GestureState private var menuInteracting = false
     @State private var split = false
     @State private var initialized = false
     @State private var primaryPath = NavigationPath()
@@ -62,74 +68,156 @@ struct MobileShell: View {
     @State private var duoRatioManuallyAdjusted = false
     @State private var splitFraction: CGFloat = 0.5
     @State private var terminalInput = ""
+    @State private var secondaryInput = ""
+    @FocusState private var editing: MobileInputFocus?
+
+    private var layout: MobileWorkspaceSnapshot {
+        MobileWorkspaceSnapshot(split: split, primary: destination.rawValue, secondary: second.rawValue,
+                                primaryOnRight: split && activeOnRight, fraction: splitFraction)
+    }
+
+    private func startWorkspace() {
+        guard !initialized else { return }
+        initialized = true
+        if let saved = data.preferences.savedWorkspace() {
+            destination = saved.resolve(saved.primary) { data.canNavigate($0) }
+            second = saved.resolve(saved.secondary) { data.canNavigate($0) }
+            split = saved.split
+            activeOnRight = saved.split && saved.primaryOnRight
+            splitFraction = min(1, max(0, saved.fraction))
+        } else {
+            destination = data.preferences.initialDestination(readOnly: data.readOnly)
+        }
+        noteMenuActivity()
+    }
+
     var body: some View {
-        GeometryReader { geometry in
-            let topExpansion = UIDevice.current.userInterfaceIdiom == .phone && duoPosture != .closed
-                && geometry.safeAreaInsets.top > 40 && geometry.safeAreaInsets.trailing < 70
-            let topInset = topExpansion ? geometry.safeAreaInsets.top : 0
-            let display = MobileDuoDisplayGeometry(safeWidth: geometry.size.width,
-                                                   trailingInset: geometry.safeAreaInsets.trailing,
-                                                   isPhone: UIDevice.current.userInterfaceIdiom == .phone,
-                                                   topStatusProtection: topExpansion ? 120 : 0,
-                                                   isTall: geometry.size.height > (geometry.size.width + geometry.safeAreaInsets.trailing) * 1.1)
-            let workspaceSize = CGSize(width: display.workspaceWidth, height: geometry.size.height + topInset)
-            let morphProgress = MobileDuoMorphProgress.value(angleDegrees: duoAngleDegrees,
-                availableSize: workspaceSize, closedSize: duoClosedSize, posture: duoPosture)
-            let slim = data.preferences.menuMode == .slim
-            let menuWidth: CGFloat = display.workspaceWidth >= 820 ? 208 : min(240, display.workspaceWidth - 48)
-            let autoWorkspace = data.preferences.autoSplitOnDuoOpen && UIDevice.current.userInterfaceIdiom == .phone
-            let currentOnRight = split ? activeOnRight :
-                (data.preferences.duoSecondView == .currentlyOpenView || destination == .terminal)
-            let tallSplit = split && workspaceSize.height > display.workspaceWidth * 1.1
-            let remainingWidth = display.workspaceWidth - menuWidth
-            let permanent = data.preferences.menuMode == .full && remainingWidth >= 590 &&
-                (tallSplit || !split || remainingWidth * min(splitFraction, 1 - splitFraction) >= 320)
-            let paneLiftProgress = autoMorphEngaged ? MobileDuoMorphProgress.revealFraction(progress: morphProgress) : 1
-            let upperPaneLift: CGFloat = tallSplit ? 16 + 7 * paneLiftProgress : 0
-            let lowerPaneLift: CGFloat = tallSplit ? 9 * paneLiftProgress : 0
-            let singlePaneLift = duoPosture == .closed ? 0 :
-                (display.tallDuoHeader && !display.extendsBelowStatusArea ? -32 : display.singlePaneTopLift)
-            VStack(spacing: 0) {
-                header(permanent: permanent, display: display,
-                       compactTitle: display.workspaceWidth < 600 || workspaceSize.height > display.workspaceWidth * 1.1)
-                    .zIndex(1)
-                HStack(spacing: 0) {
-                    if slim { iconRail.frame(width: 48) }
-                    if permanent && fullSidebarVisible { sidebar.frame(width: menuWidth) }
-                    Group {
-                        if autoWorkspace && split {
-                            MobileSplitWorkspace(first: currentOnRight ? $second : $destination,
-                                                 second: currentOnRight ? $destination : $second,
-                                                 fraction: $splitFraction,
-                                                 destinations: data.destinations,
-                                                 revealProgress: split ? (autoMorphEngaged ? MobileDuoMorphProgress.revealFraction(progress: morphProgress) : 1) : 0,
-                                                 revealsFirst: currentOnRight,
-                                                 duoAutoUnfolding: split && currentOnRight &&
-                                                     (autoMorphEngaged || duoAutoSplit.pendingOpen),
-                                                 compactSelectors: true,
-                                                 closedWorkspaceSize: duoClosedSize,
-                                                 leadingRailWidth: slim ? 48 : 0,
-                                                 excludedLeadingHeight: display.headerHeight,
-                                                 onManualResize: { duoRatioManuallyAdjusted = true },
-                                                 firstContent: {
-                                                     if currentOnRight { pane(second, primary: false, menuWidth: menuWidth, permanent: permanent, display: display, topLift: upperPaneLift) }
-                                                     else { pane(destination, primary: true, menuWidth: menuWidth, permanent: permanent, display: display, topLift: upperPaneLift) }
-                                                 }, secondContent: {
-                                                     if currentOnRight { pane(destination, primary: true, menuWidth: menuWidth, permanent: permanent, display: display, topLift: lowerPaneLift) }
-                                                     else { pane(second, primary: false, menuWidth: menuWidth, permanent: permanent, display: display, topLift: lowerPaneLift) }
-                                                 })
-                        } else if split {
-                            MobileSplitWorkspace(first: $destination, second: $second, fraction: $splitFraction,
-                                                 destinations: data.destinations,
-                                                 leadingRailWidth: slim ? 48 : 0,
-                                                 firstContent: { pane(destination, primary: true, menuWidth: menuWidth, permanent: permanent, display: display, topLift: upperPaneLift) },
-                                                 secondContent: { pane(second, primary: false, menuWidth: menuWidth, permanent: permanent, display: display, topLift: lowerPaneLift) })
-                        } else { pane(destination, primary: true, menuWidth: menuWidth, permanent: permanent, display: display, topLift: singlePaneLift) }
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                }.frame(width: display.workspaceWidth)
+        GeometryReader { safeGeometry in
+            GeometryReader { geometry in
+                let overlap = geometry.safeAreaInsets.bottom
+                let size = CGSize(width: geometry.size.width, height: geometry.size.height + overlap)
+                let display = MobileDuoDisplayGeometry(size: size, safe: safeGeometry.safeAreaInsets,
+                    region: geometry.statusRegion, isPhone: UIDevice.current.userInterfaceIdiom == .phone)
+                shell(display, keyboard: overlap)
+                    .padding(.top, display.margins.top)
+                    .padding(.leading, display.margins.leading)
+                    .padding(.trailing, display.margins.trailing)
+                    .padding(.bottom, max(0, display.margins.bottom - overlap))
+                    .environment(\.expandedPhone, display.expandedPhone)
+                    .environment(\.mobileOcclusion, display.region)
+                    .coordinateSpace(name: "mobile.window")
             }
+            .ignoresSafeArea(.container)
+        }
+        .font(.system(size: 14, design: .monospaced))
+        .foregroundStyle(Color("ThemePrimary"))
+        .background(Color("ThemeBackground"))
+        .onAppear {
+            startWorkspace()
+            if data.isSampleData {
+                if terminalInput.isEmpty { terminalInput = "hw version" }
+                if secondaryInput.isEmpty { secondaryInput = "hw version" }
+            }
+        }
+        .onChange(of: layout) { _, value in
+            if initialized { data.preferences.saveWorkspace(value) }
+        }
+        .onChange(of: data.preferences.restoreWorkspace) { _, enabled in
+            if enabled { data.preferences.saveWorkspace(layout) }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { noteMenuActivity() }
+            else {
+                reader.stopSearch()
+                if initialized { data.preferences.saveWorkspace(layout) }
+                menuAutoHide.clear()
+            }
+        }
+        .onChange(of: destination) { _, route in primaryPath = NavigationPath(); data.preferences.lastDestination = route.rawValue }
+        .onChange(of: second) { _, _ in secondaryPath = NavigationPath() }
+        .onChange(of: data.destinations) { _, visible in
+            if !visible.contains(destination) { destination = .home }
+            if !visible.contains(second) { second = .home }
+        }
+        .onChange(of: data.preferences.menuMode) { _, _ in
+            drawer = false
+            resetSidebar()
+        }
+        .onChange(of: data.preferences.autoHideMenu) { _, _ in resetSidebar() }
+        .onChange(of: drawer) { _, _ in noteMenuActivity() }
+        .onChange(of: voiceOverEnabled) { _, _ in noteMenuActivity() }
+        .onChange(of: primaryPath) { _, _ in noteMenuActivity() }
+        .onChange(of: menuInteracting) { _, _ in noteMenuActivity() }
+        .task(id: menuAutoHide.deadline) { await retractIdleMenu() }
+        .onChange(of: data.preferences.autoSplitOnDuoOpen) { _, enabled in if !enabled { duoAutoSplit.cancel() } }
+        .onChange(of: reader.state) { _, state in
+            if state == .connected, reader.transport == .wifi, let endpoint = reader.lastWiFiEndpoint {
+                data.preferences.rememberWiFiEndpoint(endpoint)
+            }
+        }
+        .onChange(of: data.readOnly) { _, value in
+            if value {
+                if reader.operation == "Key Check" || reader.operation == "Terminal" { reader.stopOperation() }
+                if destination.requiresUnlockedWorkspace { destination = .home }
+                if second.requiresUnlockedWorkspace {
+                    second = .home
+                    if split { split = false }
+                }
+            }
+        }
+        .alert("ProxCmd_", isPresented: Binding(get: { data.error != nil }, set: { if !$0 { data.error = nil } })) { Button("OK") { data.error = nil } } message: { Text(data.error ?? "") }
+    }
+    private func shell(_ display: MobileDuoDisplayGeometry, keyboard: CGFloat) -> some View {
+        let workspaceSize = display.size
+        let morphProgress = MobileDuoMorphProgress.value(angleDegrees: duoAngleDegrees,
+            availableSize: workspaceSize, closedSize: duoClosedSize, posture: duoPosture)
+        let slim = data.preferences.menuMode == .slim && slimMenuVisible
+        let menuWidth: CGFloat = display.workspaceWidth >= 820 ? 208 : min(240, display.workspaceWidth - 48)
+        let remainingWidth = display.workspaceWidth - menuWidth
+        let tallSplit = split && workspaceSize.height > display.workspaceWidth * 1.1
+        let permanent = data.preferences.menuMode == .full && remainingWidth >= 590 &&
+            (tallSplit || !split || remainingWidth * min(splitFraction, 1 - splitFraction) >= 320)
+        let autoWorkspace = autoMorphEngaged || (data.preferences.autoSplitOnDuoOpen && display.isPhone)
+        let currentOnRight = split && activeOnRight
+        let keyboardMode = data.preferences.keyboardMode ?? display.expandedPhone
+        let focused = keyboard > 90 && keyboardMode ? editing?.pane : nil
+        let showSidebar = permanent && fullSidebarVisible && focused == nil
+        return VStack(spacing: 0) {
+            header(permanent: permanent && focused == nil, display: display)
+                .zIndex(1)
+            HStack(spacing: 0) {
+                if slim { iconRail.frame(width: 48) }
+                if showSidebar { sidebar.frame(width: menuWidth) }
+                Group {
+                    if split {
+                        MobileSplitWorkspace(first: currentOnRight ? $second : $destination,
+                                             second: currentOnRight ? $destination : $second,
+                                             fraction: $splitFraction,
+                                             destinations: data.destinations,
+                                             revealProgress: autoMorphEngaged ? MobileDuoMorphProgress.revealFraction(progress: morphProgress) : 1,
+                                             revealsFirst: currentOnRight,
+                                             duoAutoUnfolding: currentOnRight && (autoMorphEngaged || duoAutoSplit.pendingOpen),
+                                             compactSelectors: autoWorkspace,
+                                             closedWorkspaceSize: duoClosedSize,
+                                             leadingRailWidth: slim ? 48 : 0,
+                                             excludedLeadingHeight: autoWorkspace ? display.headerHeight : 0,
+                                             keyboardOverlap: keyboard,
+                                             editingFirst: focused.map { ($0 == .primary) != currentOnRight },
+                                             sidebarWidth: permanent && fullSidebarVisible && focused != nil ? menuWidth : 0,
+                                             onManualResize: { duoRatioManuallyAdjusted = true },
+                                             firstContent: {
+                                                 pane(primary: !currentOnRight, menuWidth: menuWidth, permanent: showSidebar)
+                                             }, secondContent: {
+                                                 pane(primary: currentOnRight, menuWidth: menuWidth, permanent: showSidebar)
+                                             })
+                    } else {
+                        pane(primary: true, menuWidth: menuWidth, permanent: showSidebar)
+                    }
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
             .overlay(alignment: .leading) {
-                if !permanent && (drawer || edgeProgress > 0) {
+                if (!permanent || focused != nil) && (drawer || edgeProgress > 0) {
                     ZStack(alignment: .leading) {
                         Button { drawer = false } label: { Color.black.opacity(0.35) }.buttonStyle(.plain).accessibilityLabel("Close navigation").accessibilityIdentifier("navigation.close")
                         sidebar.frame(width: menuWidth)
@@ -158,13 +246,12 @@ struct MobileShell: View {
                     duoAutoSplit.observe(.closed, enabled: data.preferences.autoSplitOnDuoOpen)
                 }
             }
-            .onChange(of: geometry.size) { _, _ in
-                if duoAngleDegrees == nil && display.extendsBelowStatusArea && data.preferences.autoSplitOnDuoOpen {
-                    let width = display.workspaceWidth
-                    if (width >= duoClosedSize.width + 80 || workspaceSize.height >= duoClosedSize.height + 80) && duoPosture == .closed {
+            .onChange(of: workspaceSize) { _, _ in
+                if duoAngleDegrees == nil && display.isPhone && data.preferences.autoSplitOnDuoOpen {
+                    if display.expandedPhone && min(duoClosedSize.width, duoClosedSize.height) < 600 && duoPosture == .closed {
                         duoPosture = .transitional
                         duoAutoSplit.observe(.transitional, enabled: true)
-                    } else if width <= duoClosedSize.width + 30 && workspaceSize.height <= duoClosedSize.height + 30 && duoPosture == .transitional {
+                    } else if !display.expandedPhone && duoPosture == .transitional {
                         duoPosture = .closed
                         duoAutoSplit.observe(.closed, enabled: true)
                         split = false
@@ -175,42 +262,6 @@ struct MobileShell: View {
                     progress: MobileDuoMorphProgress.value(angleDegrees: duoAngleDegrees,
                         availableSize: workspaceSize, closedSize: duoClosedSize, posture: duoPosture))
             }
-            .frame(width: display.workspaceWidth, height: workspaceSize.height, alignment: .leading)
-            .offset(y: -topInset)
-        }
-        .ignoresSafeArea(.container, edges: .bottom)
-        .font(.system(size: 14, design: .monospaced))
-        .foregroundStyle(Color("ThemePrimary"))
-        .background(Color("ThemeBackground"))
-        .onAppear {
-            if !initialized { initialized = true; destination = data.preferences.initialDestination(readOnly: data.readOnly) }
-            if data.isSampleData && terminalInput.isEmpty { terminalInput = "hw version" }
-        }
-        .onChange(of: scenePhase) { _, phase in if phase != .active { reader.stopSearch() } }
-        .onChange(of: destination) { _, route in primaryPath = NavigationPath(); data.preferences.lastDestination = route.rawValue }
-        .onChange(of: second) { _, _ in secondaryPath = NavigationPath() }
-        .onChange(of: data.destinations) { _, visible in
-            if !visible.contains(destination) { destination = .home }
-            if !visible.contains(second) { second = .home }
-        }
-        .onChange(of: data.preferences.menuMode) { _, _ in drawer = false; fullSidebarVisible = true }
-        .onChange(of: data.preferences.autoSplitOnDuoOpen) { _, enabled in if !enabled { duoAutoSplit.cancel() } }
-        .onChange(of: reader.state) { _, state in
-            if state == .connected, reader.transport == .wifi, let endpoint = reader.lastWiFiEndpoint {
-                data.preferences.rememberWiFiEndpoint(endpoint)
-            }
-        }
-        .onChange(of: data.readOnly) { _, value in
-            if value {
-                if reader.operation == "Key Check" || reader.operation == "Terminal" { reader.stopOperation() }
-                if destination.requiresUnlockedWorkspace { destination = .home }
-                if second.requiresUnlockedWorkspace {
-                    second = .home
-                    if split { split = false }
-                }
-            }
-        }
-        .alert("ProxCmd_", isPresented: Binding(get: { data.error != nil }, set: { if !$0 { data.error = nil } })) { Button("OK") { data.error = nil } } message: { Text(data.error ?? "") }
     }
     private func engageDuoSplitIfReady(availableWidth: CGFloat, progress: CGFloat) {
         if split {
@@ -245,20 +296,31 @@ struct MobileShell: View {
         second = activeOnRight ? plan.first : plan.second
         split = true
     }
-    private func header(permanent: Bool, display: MobileDuoDisplayGeometry, compactTitle: Bool) -> some View {
-        HStack(spacing: display.extendsBelowStatusArea ? 5 : 8) {
-            Button { if permanent { fullSidebarVisible.toggle(); drawer = false } else { drawer.toggle() } } label: { Image(systemName: "sidebar.left").font(.system(size: display.headerIconSize, weight: .medium)).offset(y: display.hasDuoHeader ? -10 : 0).frame(width: display.headerIconWidth, height: display.headerHeight).contentShape(Rectangle()) }.offset(y: display.hasDuoHeader ? 10 : 0).accessibilityLabel(permanent ? (fullSidebarVisible ? "Hide navigation" : "Show navigation") : (drawer ? "Hide navigation" : "Show navigation")).accessibilityIdentifier("navigation.drawer")
-            HStack(alignment: .firstTextBaseline, spacing: display.extendsBelowStatusArea ? 5 : 10) {
-                Text(compactTitle ? "ProxCmd_ OS" : "ProxCmd_ Open")
-                if !compactTitle { Text("Source") }
+    private func header(permanent: Bool, display: MobileDuoDisplayGeometry) -> some View {
+        HStack(spacing: display.headerSpace < 390 ? 3 : 8) {
+            Button {
+                if data.preferences.menuMode == .slim {
+                    slimMenuVisible.toggle()
+                } else if permanent { fullSidebarVisible.toggle(); drawer = false } else { drawer.toggle() }
+                noteMenuActivity()
+            } label: {
+                Image(systemName: "sidebar.left")
+                    .font(.system(size: display.headerIconSize + 2, weight: .medium))
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
             }
-                .font(.system(size: display.headerTitleSize, weight: .bold, design: .monospaced)).foregroundStyle(Color("ThemeOrange"))
-                .lineLimit(1).minimumScaleFactor(0.85)
-            Spacer(minLength: 4)
-            Circle().fill(reader.isConnected ? Color("ThemeGreen") : Color("ThemeOrange")).frame(width: display.headerDotSize, height: display.headerDotSize)
+            .accessibilityLabel((data.preferences.menuMode == .slim ? slimMenuVisible : (permanent ? fullSidebarVisible : drawer)) ? "Hide navigation" : "Show navigation")
+            .accessibilityIdentifier("navigation.drawer")
+            Text(display.headerSpace < 640 ? "ProxCmd_ OS" : "ProxCmd_ Open Source")
+                .font(.system(size: display.headerTitleSize, weight: .bold, design: .monospaced))
+                .foregroundStyle(Color("ThemeOrange"))
+                .lineLimit(1).minimumScaleFactor(0.72).layoutPriority(1)
+            Spacer(minLength: 0)
+            Circle().fill(reader.isConnected ? Color("ThemeGreen") : Color("ThemeOrange"))
+                .frame(width: 10, height: 10)
                 .accessibilityLabel(reader.isConnected ? "Connected" : "Disconnected")
-            if !display.compactHeader {
-                Text(headerStatus(for: display)).font(.system(size: 11, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.85)
+            if display.headerSpace >= 470 {
+                Text(headerStatus(for: display))
+                    .font(.system(size: 13, design: .monospaced)).lineLimit(1)
             }
             Menu { Button(split ? "Standard-View" : "Split-View") {
                 duoAutoSplit.cancel()
@@ -267,18 +329,22 @@ struct MobileShell: View {
                 if !split { activeOnRight = false; splitFraction = 0.5 }
                 split.toggle()
             } } label: {
-                Image(systemName: split ? "rectangle" : "rectangle.split.2x1").font(.system(size: display.headerIconSize, weight: .medium)).frame(width: display.headerIconWidth, height: display.headerHeight)
+                Image(systemName: split ? "rectangle" : "rectangle.split.2x1").font(.system(size: display.headerIconSize, weight: .medium)).frame(width: 44, height: 44).contentShape(Rectangle())
             }.accessibilityLabel("Workspace layout").accessibilityValue(split ? "Standard-View" : "Split-View").accessibilityIdentifier("workspace.mode")
-            Button { data.readOnly.toggle() } label: { Image(systemName: data.readOnly ? "lock.fill" : "lock.open").font(.system(size: display.headerIconSize, weight: .medium)).foregroundStyle(data.readOnly ? Color("ThemeGreen") : Color("ThemeOrange")) }
-                .frame(width: display.headerIconWidth, height: display.headerHeight, alignment: .center).contentShape(Rectangle())
-                .accessibilityLabel(data.readOnly ? "Read-Only On" : "Read-Only Off").accessibilityIdentifier("safety.header")
-        }.offset(y: display.headerContentLift)
-            .buttonStyle(.plain).frame(height: display.headerHeight, alignment: .center)
-            .padding(.leading, duoPosture == .closed && display.hasDuoHeader ? 8 : display.headerLeadingPadding)
-            .padding(.trailing, (display.extendsBelowStatusArea ? 2 : 12) + display.headerTrailingPadding)
-            .frame(height: display.headerHeight, alignment: .center)
-            .background(Color("ThemeHeader"))
-            .overlay(alignment: .bottom) { Color("ThemeBorder").frame(height: 1) }
+            Button { data.readOnly.toggle() } label: {
+                Image(systemName: data.readOnly ? "lock.fill" : "lock.open")
+                    .font(.system(size: display.headerIconSize, weight: .medium))
+                    .foregroundStyle(data.readOnly ? Color("ThemeGreen") : Color("ThemeOrange"))
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel(data.readOnly ? "Read-Only On" : "Read-Only Off").accessibilityIdentifier("safety.header")
+        }
+        .buttonStyle(.plain)
+        .padding(.leading, display.headerLeadingPadding)
+        .padding(.trailing, display.headerTrailingPadding)
+        .frame(height: display.headerHeight)
+        .background(Color("ThemeHeader"))
+        .overlay(alignment: .bottom) { Color("ThemeBorder").frame(height: 1) }
     }
     private func headerStatus(for display: MobileDuoDisplayGeometry) -> String {
         guard reader.isConnected else { return "Disconnected" }
@@ -299,6 +365,7 @@ struct MobileShell: View {
             Divider().overlay(Color("ThemeBorder")).padding(.horizontal, 12)
             MobileSafetyControl().padding(.horizontal, 12).padding(.vertical, 16)
         }.buttonStyle(.plain).background(Color("ThemeSidebar"))
+            .simultaneousGesture(menuInteractionGesture)
     }
     private func nav(_ route: MobileDestination) -> some View {
         Button { destination = route; drawer = false } label: {
@@ -312,19 +379,13 @@ struct MobileShell: View {
                 .overlay(RoundedRectangle(cornerRadius: 5).stroke(destination == route ? Color("ThemeSelectedBorder") : Color.clear)).contentShape(Rectangle())
         }.disabled(!data.canNavigate(route)).accessibilityIdentifier("navigation.\(route.id)")
     }
-    private func pane(_ route: MobileDestination, primary: Bool, menuWidth: CGFloat, permanent: Bool,
-                      display: MobileDuoDisplayGeometry, topLift: CGFloat = 0) -> some View {
+    private func pane(primary: Bool, menuWidth: CGFloat, permanent: Bool) -> some View {
         NavigationStack(path: primary ? $primaryPath : $secondaryPath) {
-            MobileDestinationView(destination: route,
-                                  duoTopTrailingInset: display.actionTrailingPadding + (display.actionTrailingPadding > 0 && !split ? 8 : 0),
-                                  duoVerticalTopLift: topLift,
-                                  terminalInput: $terminalInput)
-                .ignoresSafeArea(.container, edges: display.tallDuoHeader && !split ? [.top, .trailing] : (display.extendsBelowStatusArea ? .trailing : []))
+            MobileDestinationView(destination: primary ? destination : second,
+                                  terminalInput: primary ? $terminalInput : $secondaryInput)
+                .ignoresSafeArea(.container, edges: .horizontal)
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar(display.extendsBelowStatusArea || display.topStatusProtection > 0 ||
-                    (UIDevice.current.userInterfaceIdiom == .phone && (split || duoPosture != .closed) &&
-                     (primary ? primaryPath.isEmpty : secondaryPath.isEmpty)) ? .hidden : .automatic,
-                    for: .navigationBar)
+                .toolbar((primary ? primaryPath.isEmpty : secondaryPath.isEmpty) ? .hidden : .automatic, for: .navigationBar)
                 .navigationDestination(for: MobileNavigationDestination.self) { navigationContent($0) }
                 .overlay(alignment: .leading) {
                     if primary && primaryPath.isEmpty && data.preferences.menuMode != .slim && !permanent && !drawer {
@@ -339,7 +400,11 @@ struct MobileShell: View {
                     }
                 }
 
-        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .environment(\.mobilePane, primary ? .primary : .secondary)
+        .environment(\.mobileInputFocus, $editing)
+        .ignoresSafeArea(.container, edges: .horizontal)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
     @ViewBuilder private func navigationContent(_ route: MobileNavigationDestination) -> some View {
         switch route {
@@ -370,11 +435,12 @@ struct MobileShell: View {
                     .foregroundStyle(Color(data.readOnly ? "ThemeGreen" : "ThemeOrange"))
             }.accessibilityLabel(data.readOnly ? "Read-Only On" : "Read-Only Off")
         }.buttonStyle(.plain).background(Color("ThemeSidebar"))
+            .simultaneousGesture(menuInteractionGesture)
             .overlay(alignment: .trailing) { Color("ThemeBorder").frame(width: 1) }
     }
     private func railButton(_ route: MobileDestination) -> some View {
         Button { destination = route } label: {
-            MobileRouteIcon(route: route).frame(width: 44, height: 44)
+            MobileRouteIcon(route: route, size: 17).frame(width: 44, height: 44)
                 .foregroundStyle(Color(destination == route ? "ThemeOrange" : "ThemeGreen"))
                 .overlay {
                     RoundedRectangle(cornerRadius: 6)
@@ -385,6 +451,34 @@ struct MobileShell: View {
                     if route.requiresUnlockedWorkspace && data.readOnly { Image(systemName: "lock.fill").font(.system(size: 9)).padding(3) }
                 }
         }.disabled(!data.canNavigate(route)).accessibilityLabel(route.rawValue + (route.requiresUnlockedWorkspace && data.readOnly ? ", locked" : "")).accessibilityIdentifier("navigation." + route.id)
+    }
+    private var menuInteractionGesture: some Gesture {
+        DragGesture(minimumDistance: 0)
+            .updating($menuInteracting) { _, active, _ in active = true }
+            .onEnded { _ in noteMenuActivity() }
+    }
+
+    private func resetSidebar() {
+        slimMenuVisible = true
+        fullSidebarVisible = true
+        noteMenuActivity()
+    }
+
+    private func noteMenuActivity() {
+        if data.preferences.autoHideMenu { menuAutoHide.noteActivity() }
+        else { menuAutoHide.clear() }
+    }
+
+    private func retractIdleMenu() async {
+        guard let deadline = menuAutoHide.deadline else { return }
+        try? await Task.sleep(for: .seconds(max(0, deadline - ProcessInfo.processInfo.systemUptime)))
+        guard !Task.isCancelled, scenePhase == .active, menuAutoHide.deadline == deadline,
+              menuAutoHide.shouldRetract(enabled: data.preferences.autoHideMenu,
+                  interacting: menuInteracting || voiceOverEnabled || !primaryPath.isEmpty) else { return }
+        drawer = false
+        if data.preferences.menuMode == .slim { slimMenuVisible = false }
+        if data.preferences.menuMode == .full { fullSidebarVisible = false }
+        menuAutoHide.clear()
     }
 }
 
@@ -406,44 +500,50 @@ struct MobileSafetyControl: View {
     }
 }
 
+struct MobilePageHeading: View {
+    let page: MobileDestination
+    init(_ page: MobileDestination) { self.page = page }
+    var body: some View {
+        Text(page.rawValue.uppercased())
+            .font(.system(size: 18, weight: .semibold, design: .monospaced))
+            .foregroundStyle(Color("ThemeOrange"))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 8).padding(.top, 6)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("page.heading")
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+    }
+}
+
 struct MobileDestinationView: View {
     @Environment(MobileData.self) private var data
     let destination: MobileDestination
-    let duoTopTrailingInset: CGFloat
-    let duoVerticalTopLift: CGFloat
     @Binding var terminalInput: String
+
     var body: some View {
-        VStack(spacing: 0) {
-            if destination != .terminal {
-                Text(destination.rawValue.uppercased()).font(.system(size: 18, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(Color("ThemeOrange")).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8)
-                    .padding(.top, duoVerticalTopLift > 30 ? 9 : (duoVerticalTopLift > 0 ? 4 : (UIDevice.current.userInterfaceIdiom == .phone ? 5 : 8)))
-                    .padding(.bottom, duoVerticalTopLift > 30 ? 11 : (duoVerticalTopLift > 0 ? 4 : (UIDevice.current.userInterfaceIdiom == .phone ? 5 : 8)))
-                    .background(Color("ThemeBackground")).accessibilityIdentifier("page.heading")
-            }
-            Group {
+        Group {
             if !data.canNavigate(destination) {
                 ContentUnavailableView("Read-Only protects this workflow", systemImage: "lock.fill", description: Text("Turn Read-Only off deliberately using the Read-Only control to access \(destination.rawValue). This alone never performs an operation."))
             } else {
                 switch destination {
-                case .home: MobileHomeView(duoActionTrailingInset: duoTopTrailingInset)
-                case .scan: MobileScanView(compactDuo: duoTopTrailingInset > 0)
-                case .library: MobileLibraryView(compactDuo: duoTopTrailingInset > 0)
+                case .home: MobileHomeView()
+                case .scan: MobileScanView()
+                case .library: MobileLibraryView()
                 case .compare: MobileCompareView()
-                case .terminal: MobileTerminalView(duoTopTrailingInset: duoTopTrailingInset, input: $terminalInput)
+                case .terminal: MobileTerminalView(input: $terminalInput)
                 case .settings: MobileSettingsView()
-                case .device: MobileDeviceView(compactDuo: duoTopTrailingInset > 0)
+                case .device: MobileDeviceView()
                 case .sessions: MobileSessionsView()
                 case .keys: MobileKeyVaultView()
                 case .emulate: MobileEmulateView()
-                case .write: MobileWriteView(compactDuo: duoTopTrailingInset > 0)
-                case .security: MobileSecurityView(compactDuo: duoTopTrailingInset > 0)
+                case .write: MobileWriteView()
+                case .security: MobileSecurityView()
                 }
             }
         }
-
-        }.padding(.top, destination == .terminal && (0...10).contains(duoVerticalTopLift) ? 0 : -duoVerticalTopLift)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .navigationTitle("")
         .background(Color("ThemeBackground"))
     }
@@ -478,7 +578,6 @@ struct MobileCard<Content: View>: View {
 struct MobileHomeView: View {
     @Environment(MobileData.self) private var data
     @Environment(MobileReader.self) private var reader
-    let duoActionTrailingInset: CGFloat
     @State private var connection = ConnectionTransport.ble
     @State private var wifiSetup = false
     @State private var wifiSSID = ""
@@ -486,6 +585,7 @@ struct MobileHomeView: View {
     var body: some View {
         @Bindable var preferences = data.preferences
         ScrollView {
+            MobilePageHeading(.home)
             VStack(spacing: 8) {
                 MobileCard(title: "Connection") {
                     Label(reader.state.rawValue, systemImage: reader.isConnected ? "checkmark.circle" : "circle")
@@ -493,14 +593,28 @@ struct MobileHomeView: View {
                     if reader.isConnected {
                         Text(reader.mock ? "Reader preview" : "PM5 identity verified").font(.callout)
                         Button("Disconnect", role: .destructive) { reader.disconnect() }
-                            .buttonStyle(MobileTerminalHeaderButtonStyle(destructive: true, compact: duoActionTrailingInset > 0))
+                            .buttonStyle(MobileTerminalHeaderButtonStyle(destructive: true))
                             .fixedSize(horizontal: true, vertical: false)
                         if reader.transport == .ble && !reader.mock {
                             Button("Set Up PM5 Wi-Fi") { wifiSetup = true; reader.refreshWiFiStatus() }
                         }
                     } else {
-                        Picker("Connection", selection: $connection) { Text("BLE").tag(ConnectionTransport.ble); Text("Wi-Fi").tag(ConnectionTransport.wifi) }
-                            .pickerStyle(.segmented).padding(.trailing, duoActionTrailingInset)
+                        ViewThatFits(in: .horizontal) {
+                            Picker("Connection", selection: $connection) {
+                                Text("BLE").tag(ConnectionTransport.ble)
+                                Text("Wi-Fi").tag(ConnectionTransport.wifi)
+                            }.pickerStyle(.segmented).frame(minWidth: 134)
+                            VStack(spacing: 4) {
+                                ForEach([ConnectionTransport.ble, .wifi], id: \.self) { option in
+                                    Button { connection = option } label: {
+                                        HStack {
+                                            Text(option == .ble ? "BLE" : "Wi-Fi")
+                                            if connection == option { Image(systemName: "checkmark") }
+                                        }.frame(maxWidth: .infinity, minHeight: 36)
+                                    }.accessibilityAddTraits(connection == option ? .isSelected : [])
+                                }
+                            }
+                        }
                         if connection == .ble {
                             Text("Enable BLE on your PM5, then search here. An unbonded BWM does not need Bluetooth Settings pairing.").font(.caption)
                             Button(reader.searching ? "Stop Search" : "Search for PM5") { reader.searching ? reader.stopSearch() : reader.search() }.buttonStyle(.bordered)
@@ -513,7 +627,6 @@ struct MobileHomeView: View {
                                     Spacer(minLength: 4)
                                     Button("Verify & Connect") { reader.connectBLE(peripheral.id) }
                                         .buttonStyle(.bordered).disabled(reader.state == .connecting)
-                                    Color.clear.frame(width: duoActionTrailingInset)
                                 }
                             }
                         } else {
@@ -528,9 +641,9 @@ struct MobileHomeView: View {
                                     }
                                 }.accessibilityIdentifier("wifi.recent")
                             }
-                            TextField("Hostname or IP address", text: $preferences.wifiHost).textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder)
+                            TextField("Hostname or IP address", text: $preferences.wifiHost).mobileInput().textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder)
                             DisclosureGroup("Advanced connection") {
-                                TextField("Port", value: $preferences.wifiPort, format: .number).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
+                                TextField("Port", value: $preferences.wifiPort, format: .number).mobileInput().keyboardType(.numberPad).textFieldStyle(.roundedBorder)
                             }
                             Button(reader.state == .connecting ? "Connecting…" : "Connect") {
                                 do { reader.connectWiFi(try MobileWiFiEndpoint(host: preferences.wifiHost, port: preferences.wifiPort)) }
@@ -574,17 +687,17 @@ struct MobileHomeView: View {
             }
             .padding(.horizontal, 8)
             .padding(.bottom, 16)
-            .padding(.top, duoActionTrailingInset > 0 ? 4 : 16)
+            .padding(.top, 6)
         }.onDisappear { reader.stopSearch() }
         .sheet(isPresented: $wifiSetup) {
             NavigationStack {
                 Form {
                     Section("PM5 Wi-Fi") {
                         Text("Keep the PM5 connected over BLE while setting up its Wi-Fi.")
-                        TextField("Network name", text: $wifiSSID).textInputAutocapitalization(.never)
-                        SecureField("Network password", text: $wifiPassword)
+                        TextField("Network name", text: $wifiSSID).mobileInput().textInputAutocapitalization(.never)
+                        SecureField("Network password", text: $wifiPassword).mobileInput()
                         DisclosureGroup("Advanced") {
-                            TextField("Port", value: $preferences.wifiPort, format: .number).keyboardType(.numberPad)
+                            TextField("Port", value: $preferences.wifiPort, format: .number).mobileInput().keyboardType(.numberPad)
                         }
                         Button("Set Up Wi-Fi") {
                             reader.configureWiFi(ssid: wifiSSID, password: wifiPassword, port: preferences.wifiPort)
@@ -641,7 +754,6 @@ struct MobileUnavailableWorkflow: View {
 }
 
 struct MobileScanView: View {
-    let compactDuo: Bool
     @Environment(MobileReader.self) private var reader
     @Environment(MobileData.self) private var data
     @State private var save = false
@@ -656,6 +768,7 @@ struct MobileScanView: View {
     @State private var actionWidth: CGFloat = 130
     var body: some View {
         ScrollView {
+            MobilePageHeading(.scan)
             VStack(spacing: 16) {
                 MobileCard(title: "Scan") {
                     Text(reader.name).font(.callout)
@@ -705,14 +818,14 @@ struct MobileScanView: View {
                 if reader.scan == nil && !reader.scanRawOutput.isEmpty {
                     Button("Raw Output") { showingScanTranscript = false; rawOutput = true }.buttonStyle(.borderedProminent)
                 }
-            }.padding(.horizontal, 8).padding(.top, compactDuo ? 4 : 16).padding(.bottom, 16)
+            }.padding(.horizontal, 8).padding(.top, 6).padding(.bottom, 16)
         }
         .sheet(isPresented: $save) {
             NavigationStack {
                 Form { Group { 
-                    TextField("Name", text: $name)
+                    TextField("Name", text: $name).mobileInput()
                     Picker("Tag Type", selection: $type) { ForEach(FormFactorCatalog.choices(in: data.cards), id: \.self) { Text($0) } }
-                    if type == "Other" { TextField("Custom Tag Type", text: $custom) }
+                    if type == "Other" { TextField("Custom Tag Type", text: $custom).mobileInput() }
 
                 } .modifier(MobilePanelRow())
 }.navigationTitle("Save to Library")
@@ -778,7 +891,6 @@ struct MobileScanView: View {
 
 struct MobileLibraryView: View {
     @Environment(MobileData.self) private var data
-    let compactDuo: Bool
     @State private var search = ""
     @State private var filter = "All"
     @State private var newest = true
@@ -787,9 +899,10 @@ struct MobileLibraryView: View {
     }
     var body: some View {
         ScrollView {
+            MobilePageHeading(.library)
             VStack(spacing: 8) {
                 MobileCard(title: "Browse") {
-                    TextField("Search Library", text: $search)
+                    TextField("Search Library", text: $search).mobileInput()
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .font(.system(size: 14, design: .monospaced))
@@ -844,7 +957,7 @@ struct MobileLibraryView: View {
                 }
             }
             .padding(.horizontal, 8)
-            .padding(.top, compactDuo ? 4 : 12)
+            .padding(.top, 6)
             .padding(.bottom, 12)
         }
     }
@@ -945,6 +1058,7 @@ struct MobileCompareView: View {
         GeometryReader { available in
             let rowPadding: CGFloat = available.size.width > 500 && available.size.height < 550 ? 0.75 : 0
             ScrollView {
+                if initialCardID == nil { MobilePageHeading(.compare) }
                 ScrollView(.horizontal) {
                     VStack(alignment: .leading, spacing: 4) {
                         comparisonPickers

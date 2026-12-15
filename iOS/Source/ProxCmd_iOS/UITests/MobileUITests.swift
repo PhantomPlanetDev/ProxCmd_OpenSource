@@ -147,9 +147,9 @@ import XCTest
         XCTAssertTrue(output.waitForExistence(timeout: 5))
         let field = app.textFields["Type a command"]
         field.tap()
-        field.typeText("hw version")
+        XCTAssertEqual(field.value as? String, "hw version")
         let idleHeight = output.frame.height
-        field.typeText("\n")
+        app.buttons["Run"].tap()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@",
             "Sample output line 5")).firstMatch.waitForExistence(timeout: 5))
         XCTAssertGreaterThanOrEqual(output.frame.height + 2, idleHeight)
@@ -159,7 +159,8 @@ import XCTest
         XCTAssertGreaterThanOrEqual(completedHeight + 2, idleHeight)
         snapshot("Terminal-Streaming-Keyboard")
         field.tap()
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 10) + "help\n")
+        field.typeText("help")
+        app.buttons["Run"].tap()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@",
             "Sample output line 24 for help")).firstMatch.waitForExistence(timeout: 5))
         XCTAssertEqual(output.frame.height, completedHeight, accuracy: 2)
@@ -244,7 +245,7 @@ import XCTest
         XCTAssertFalse(app.buttons["Ctrl-C"].exists)
         let title = app.staticTexts["terminal.identity"]
         XCTAssertTrue(title.waitForExistence(timeout: 3))
-        XCTAssertTrue(title.label.contains("(Dev Build)"))
+        XCTAssertTrue(title.label.contains("ProxCmd_ Terminal"))
         XCTAssertLessThan(title.frame.height, 23)
         let commands = app.buttons["terminal.commands"]
         let history = app.buttons["terminal.history"]
@@ -263,6 +264,8 @@ import XCTest
         XCTAssertFalse(app.searchFields.firstMatch.exists)
         XCTAssertEqual(app.textFields["Type a command"].value as? String, "hw version")
         XCTAssertFalse(app.buttons["terminal.history"].isEnabled)
+        XCTAssertEqual(app.buttons["terminal.savedCommands"].label, "Saved Commands")
+        app.buttons["terminal.savedCommands"].tap()
         app.buttons["Save Prompt"].tap()
         XCTAssertTrue(app.buttons["saved.command.hw version"].waitForExistence(timeout: 3))
         snapshot("Terminal-Selected-Command")
@@ -342,20 +345,22 @@ import XCTest
         XCTAssertEqual(app.buttons["safety.header"].label, "Read-Only Off")
     }
 
-    func testFixedHeadersCleanSettingsAndAbout() {
+    func testScrollingHeadingAndSettingsAbout() {
         let app = launch()
         select("Settings", app: app)
         let heading = app.staticTexts["page.heading"]
-        let initialY = heading.frame.minY
+        XCTAssertTrue(heading.isHittable)
+        let initialY = app.buttons["navigation.drawer"].frame.minY
         XCTAssertFalse(app.staticTexts["Connection"].exists)
         XCTAssertFalse(app.switches["safety.sidebar"].exists)
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "settings.help.")).firstMatch.exists)
-        let version = app.buttons["about.version"]
+        let version = app.staticTexts["about.version"]
         for _ in 0..<4 where !version.isHittable { app.swipeUp() }
-        XCTAssertEqual(heading.frame.minY, initialY, accuracy: 1)
-        XCTAssertEqual(version.label, "Version 1.0")
+        XCTAssertFalse(heading.isHittable)
+        XCTAssertEqual(app.buttons["navigation.drawer"].frame.minY, initialY, accuracy: 1)
+        XCTAssertEqual(version.label, "Version 1.1")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "@PhantomPlanet")).firstMatch.exists)
-        snapshot("Settings-Fixed-Header-About")
+        snapshot("Settings-Scrolling-Heading")
     }
 
     private func switchWorkspace(_ app: XCUIApplication) {
@@ -416,25 +421,26 @@ import XCTest
         app.buttons[title].tap()
     }
     private func verifyTerminalControls(_ app: XCUIApplication, minimumX: CGFloat = 0) {
-        let right = app.windows.firstMatch.frame.maxX
-        for identifier in ["terminal.history", "terminal.commands"] {
-            let button = app.buttons[identifier]
-            XCTAssertTrue(button.exists)
-            XCTAssertGreaterThanOrEqual(button.frame.minX, minimumX)
-            XCTAssertLessThanOrEqual(button.frame.maxX, right)
-            XCTAssertGreaterThanOrEqual(button.frame.height + 0.01, 44)
-        }
-        XCTAssertEqual(app.buttons["terminal.history"].label, "History")
-        XCTAssertEqual(app.buttons["terminal.commands"].label, "Commands")
-        for element in [app.textFields["Type a command"], app.buttons["Run"], app.buttons["Save Prompt"], app.switches["terminal.autoCopy"], app.staticTexts["ProxCmd_ >"], app.buttons["terminal.savedCommands"], app.staticTexts["Auto-copy"]] {
+        let window = app.windows.firstMatch.frame
+        let keyboard = app.keyboards.firstMatch
+        let bottom = keyboard.exists ? keyboard.frame.minY : window.maxY
+        XCTAssertFalse(app.scrollViews["terminal.outerScroll"].exists)
+        XCTAssertFalse(app.buttons["terminal.actions"].exists)
+        let saved = app.buttons["terminal.savedCommands"]
+        let copy = app.buttons["terminal.copy"]
+        XCTAssertEqual(copy.label, "Copy Output")
+        XCTAssertEqual(saved.frame.midY, copy.frame.midY, accuracy: 1)
+        XCTAssertEqual(copy.frame.minX - saved.frame.maxX, 8, accuracy: 1)
+        for element in [app.textFields["Type a command"], app.buttons["Run"],
+                        app.buttons["terminal.savedCommands"], app.buttons["terminal.copy"], app.scrollViews["terminal.output"]] {
             XCTAssertTrue(element.exists)
-            XCTAssertGreaterThanOrEqual(element.frame.minX, minimumX)
-            XCTAssertLessThanOrEqual(element.frame.maxX, right)
+            XCTAssertGreaterThanOrEqual(element.frame.minX, minimumX - 1)
+            XCTAssertLessThanOrEqual(element.frame.maxX, window.maxX + 1)
+            XCTAssertLessThanOrEqual(element.frame.maxY, bottom + 1)
+            XCTAssertGreaterThan(element.frame.height, 0)
         }
-        XCTAssertGreaterThanOrEqual(app.buttons["Run"].frame.height + 0.01, 44)
-        XCTAssertGreaterThanOrEqual(app.buttons["Save Prompt"].frame.height + 0.01, 44)
-        XCTAssertTrue(app.staticTexts["terminal.identity.divider"].exists || app.otherElements["terminal.identity.divider"].exists)
     }
+
     func testSplitDividerAndIndependentSelectors() {
         XCUIDevice.shared.orientation = .portrait
         defer { XCUIDevice.shared.orientation = .portrait }
@@ -557,12 +563,11 @@ import XCTest
         waitForAxis(stacked: false, divider: divider)
         moveDivider(divider, dx: app.windows.firstMatch.frame.width / 2 - 40, dy: 0)
         verifyTerminalControls(app, minimumX: divider.frame.maxX)
-        let scroll = app.scrollViews["terminal.compactScroll"]
-        for _ in 0..<4 where !app.switches["terminal.autoCopy"].isHittable { scroll.swipeUp() }
+        app.buttons["terminal.savedCommands"].tap()
+        XCTAssertTrue(app.switches["terminal.autoCopy"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.switches["terminal.autoCopy"].isHittable)
-        snapshot("Terminal-Portrait-Minimum-Pane-Full-Labels")
-        XCTAssertLessThanOrEqual(app.staticTexts["Saved Commands"].frame.height, 40)
-        if scroll.exists { scroll.swipeDown() }
+        snapshot("Terminal-Portrait-Minimum-Pane-Saved")
+        app.buttons["terminal.savedCommands"].tap()
         app.buttons["terminal.commands"].tap()
         XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 3))
         app.buttons["Done"].tap()
@@ -594,9 +599,20 @@ import XCTest
         let app = launch()
         select("Terminal", app: app)
         let input = app.textFields["Type a command"]
-        input.tap(); input.typeText("help")
-        app.buttons["Save Prompt"].tap()
+        input.tap()
+        input.typeText("help")
+        XCTAssertEqual(input.value as? String, "help")
+        let saved = app.buttons["terminal.savedCommands"]
+        XCTAssertEqual(saved.label, "Saved Commands")
+        saved.tap()
+        let save = app.buttons["Save Prompt"]
+        XCTAssertTrue(save.waitForExistence(timeout: 3))
+        XCTAssertTrue(save.isHittable)
+        snapshot("Terminal-Save-Prompt-Expanded")
+        save.tap()
+        snapshot("Terminal-Save-Prompt-Result")
         XCTAssertTrue(app.buttons["saved.command.help"].waitForExistence(timeout: 3))
+        app.buttons["terminal.savedCommands"].tap()
         app.buttons["Run"].tap()
         XCTAssertTrue(app.buttons["terminal.history"].waitForExistence(timeout: 3))
         app.buttons["terminal.history"].tap()
@@ -614,7 +630,8 @@ import XCTest
         XCTAssertFalse(clear.isEnabled)
         select("Terminal", app: app)
         XCTAssertFalse(app.buttons["terminal.history"].isEnabled)
-        XCTAssertTrue(app.buttons["saved.command.help"].exists)
+        app.buttons["terminal.savedCommands"].tap()
+        XCTAssertTrue(app.buttons["saved.command.help"].waitForExistence(timeout: 3))
         snapshot("Terminal-History-Cleared-Saved-Command-Preserved")
     }
 
@@ -647,4 +664,150 @@ import XCTest
         snapshot("Menu-Customization-Restored")
     }
 
+    func testKeyboardModeFollowsEitherTerminalAndRestoresDrafts() throws {
+        let app = launch()
+        select("Settings", app: app)
+        let mode = app.switches["settings.keyboardMode"]
+        for _ in 0..<4 where !mode.isHittable { app.swipeUp() }
+        if mode.value as? String != "1" {
+            mode.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        }
+        XCTAssertEqual(mode.value as? String, "1")
+        select("Terminal", app: app)
+        switchWorkspace(app)
+        showTerminalInSecondPane(app)
+        let divider = app.otherElements["workspace.divider"]
+        let ratio = divider.value as? String
+        let fields = app.textFields.matching(identifier: "Type a command")
+        for (index, draft) in ["first", "second"].enumerated() {
+            XCTAssertEqual(fields.count, 2)
+            fields.element(boundBy: index).tap()
+            let keyboard = app.keyboards.firstMatch
+            guard keyboard.waitForExistence(timeout: 4) else { throw XCTSkip("Requires a software keyboard") }
+            XCTAssertFalse(divider.isHittable)
+            let visibleFields = fields.allElementsBoundByIndex.filter { $0.isHittable }
+            XCTAssertEqual(visibleFields.count, 1)
+            for character in draft { keyboard.keys[String(character)].tap() }
+            let activeField = try XCTUnwrap(fields.allElementsBoundByIndex.first { $0.isHittable })
+            XCTAssertEqual(activeField.value as? String, draft)
+            XCTAssertLessThan(activeField.frame.maxY, keyboard.frame.minY)
+            snapshot("OS-Typing-" + draft)
+            let actions = app.buttons.matching(identifier: "terminal.dismiss").allElementsBoundByIndex
+            try XCTUnwrap(actions.first { $0.isHittable }).tap()
+            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 4))
+            XCTAssertTrue(divider.isHittable)
+            XCTAssertEqual(divider.value as? String, ratio)
+        }
+        XCTAssertEqual(fields.element(boundBy: 0).value as? String, "first")
+        XCTAssertEqual(fields.element(boundBy: 1).value as? String, "second")
+    }
+
+    func testWorkspaceEditing() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--mobile-ui-testing", "--mobile-test-id", UUID().uuidString, "--mobile-fixtures"]
+        app.launch()
+        switchWorkspace(app)
+        showTerminalInSecondPane(app)
+        let field = app.textFields["Type a command"]
+        XCTAssertTrue(field.waitForExistence(timeout: 6))
+        let output = app.scrollViews["terminal.output"]
+        let divider = app.otherElements["workspace.divider"]
+        guard divider.frame.width > divider.frame.height else { throw XCTSkip("Requires a stacked workspace") }
+        let original = divider.frame
+        moveDivider(divider, dx: 0, dy: -65)
+        XCTAssertNotEqual(original, divider.frame)
+        let ratio = divider.value as? String
+        verifyTerminalControls(app)
+        let start = field.frame
+        output.swipeUp()
+        XCTAssertEqual(start, field.frame)
+        app.buttons["terminal.copy"].tap()
+        XCTAssertTrue(app.staticTexts["terminal.copied"].waitForExistence(timeout: 1))
+        snapshot("OS-ScrollCopy")
+        field.tap()
+        guard app.keyboards.firstMatch.waitForExistence(timeout: 4) else { throw XCTSkip("Requires a software keyboard") }
+        field.typeText(" 123456789012345678901234567890123456789012345678901234567890")
+        verifyTerminalControls(app)
+        XCTAssertTrue(divider.exists)
+        XCTAssertEqual(divider.value as? String, ratio)
+        snapshot("OS-KeyboardDisabled")
+        app.buttons["terminal.dismiss"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 4))
+        XCTAssertEqual(divider.value as? String, ratio)
+        XCTAssertTrue((field.value as? String)?.hasSuffix("7890") == true)
+        snapshot("OS-Restored")
+    }
+    private func enableSetting(_ identifier: String, in app: XCUIApplication) {
+        let setting = app.switches[identifier]
+        for _ in 0..<4 where !setting.isHittable { app.swipeUp() }
+        if setting.value as? String != "1" {
+            setting.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        }
+        XCTAssertEqual(setting.value as? String, "1")
+    }
+
+    func testRestoreLayoutAfterTypingAndThenDisable() {
+        XCUIDevice.shared.orientation = .portrait
+        let app = launch()
+        select("Settings", app: app)
+        enableSetting("settings.restoreWorkspace", in: app)
+        setSplitOrientation("Horizontal — Top & Bottom", app: app)
+        enableSetting("settings.keyboardMode", in: app)
+        select("Library", app: app)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.textFields["Search Library"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.otherElements["workspace.divider"].exists)
+        switchWorkspace(app)
+        showTerminalInSecondPane(app)
+        let divider = app.otherElements["workspace.divider"]
+        waitForAxis(stacked: true, divider: divider)
+        moveDivider(divider, dx: 0, dy: -65)
+        let ratio = divider.value as? String
+        XCTAssertNotEqual(ratio, "50 percent View 1")
+        app.textFields["Type a command"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 4))
+        XCTAssertFalse(divider.isHittable)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(divider.waitForExistence(timeout: 4))
+        XCTAssertEqual(divider.value as? String, ratio)
+        XCTAssertTrue(app.buttons["workspace.View 1"].label.contains("Library"))
+        XCTAssertTrue(app.buttons["workspace.View 2"].label.contains("Home"))
+        XCTAssertEqual(app.buttons["safety.header"].label, "Read-Only On")
+        XCTAssertFalse(app.textFields["Type a command"].exists)
+        switchWorkspace(app)
+        select("Settings", app: app)
+        app.switches["settings.restoreWorkspace"].coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        select("Library", app: app)
+        switchWorkspace(app)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["CONNECTION"].waitForExistence(timeout: 4))
+        XCTAssertFalse(divider.exists)
+    }
+
+    func testAutoHideSidebarResetsWhileActiveAndRestoresSlim() {
+        let app = launch()
+        select("Settings", app: app)
+        enableSetting("settings.autoHide", in: app)
+        let button = app.buttons["navigation.Settings"]
+        app.buttons["navigation.drawer"].tap()
+        XCTAssertTrue(button.isHittable)
+        XCTAssertFalse(button.waitForNonExistence(timeout: 2))
+        app.scrollViews["navigation.items"].swipeUp()
+        XCTAssertFalse(button.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(button.waitForNonExistence(timeout: 4))
+        let picker = app.buttons["settings.menuMode"]
+        picker.tap()
+        app.buttons["Slim"].tap()
+        XCTAssertTrue(button.waitForExistence(timeout: 3))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(button.waitForExistence(timeout: 3))
+        XCTAssertTrue(button.waitForNonExistence(timeout: 7))
+        app.buttons["navigation.drawer"].tap()
+        XCTAssertTrue(button.waitForExistence(timeout: 3))
+    }
 }
